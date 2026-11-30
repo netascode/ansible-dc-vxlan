@@ -318,7 +318,7 @@
 {% endif %}
 {# host / trunk secondary carry pvlan_association #}
 {% if pvlan_mode in ['host', 'trunk secondary'] and switches[peer1].pvlan_association is defined %}
-    pvlan_association:
+    pvlan_association:{% if not switches[peer1].pvlan_association %} []{% endif %}
 {% for assoc in switches[peer1].pvlan_association %}
       - primary_vlan: {{ assoc.primary_vlan }}
         secondary_vlan: {{ assoc.secondary_vlan }}
@@ -326,7 +326,7 @@
 {% endif %}
 {# promiscuous / trunk promiscuous carry pvlan_mapping #}
 {% if pvlan_mode in ['promiscuous', 'trunk promiscuous'] and switches[peer1].pvlan_mapping is defined %}
-    pvlan_mapping:
+    pvlan_mapping:{% if not switches[peer1].pvlan_mapping %} []{% endif %}
 {% for mapping in switches[peer1].pvlan_mapping %}
       - primary_vlan: {{ mapping.primary_vlan }}
         secondary_vlans: "{{ convert_ranges(mapping.secondary_vlans, '') | trim }}"

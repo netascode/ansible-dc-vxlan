@@ -51,7 +51,7 @@
 {% endif %}
 {# host / trunk secondary carry pvlan_association #}
 {% if pvlan_mode in ['host', 'trunk secondary'] and interface['pvlan_association'] is defined %}
-    pvlan_association:
+    pvlan_association:{% if not interface['pvlan_association'] %} []{% endif %}
 {% for assoc in interface['pvlan_association'] %}
       - primary_vlan: {{ assoc['primary_vlan'] }}
         secondary_vlan: {{ assoc['secondary_vlan'] }}
@@ -59,7 +59,7 @@
 {% endif %}
 {# promiscuous / trunk promiscuous carry pvlan_mapping #}
 {% if pvlan_mode in ['promiscuous', 'trunk promiscuous'] and interface['pvlan_mapping'] is defined %}
-    pvlan_mapping:
+    pvlan_mapping:{% if not interface['pvlan_mapping'] %} []{% endif %}
 {% for mapping in interface['pvlan_mapping'] %}
       - primary_vlan: {{ mapping['primary_vlan'] }}
         secondary_vlans: "{{ convert_ranges(mapping['secondary_vlans'], '') | trim }}"
