@@ -131,7 +131,7 @@
 {% endif %}
 {% if interface['dhcp_relay_servers'] is defined and interface['dhcp_relay_servers'] is not none %}
 {% for server in interface['dhcp_relay_servers'] %}
-    dhcp_server_addr{{ loop.index }}: {{ server['ip_address'] }}
+    dhcp_server_addr{{ loop.index }}: {{ server['ip_address'] | ansible.utils.ipaddr('address') }}
     vrf_dhcp{{ loop.index }}: {{ server['vrf'] | to_json }}
 {% endfor %}
 {% endif %}

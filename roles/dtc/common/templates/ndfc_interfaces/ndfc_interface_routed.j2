@@ -53,9 +53,9 @@
     bfd_multiplier: {{ interface['bfd_multiplier'] | default(omit) }}
 {% endif %}
 {% if interface['dhcp_relay_servers'] is defined %}
-    dhcp_servers:
+    dhcp_servers:{{ ' []' if not interface['dhcp_relay_servers'] else '' }}
 {% for server in interface['dhcp_relay_servers'] %}
-      - srvr_ip: {{ server['ip_address'] }}
+      - srvr_ip: {{ server['ip_address'] | ansible.utils.ipaddr('address') }}
         srvr_vrf: {{ server['vrf'] | to_json }}
 {% endfor %}
 {% endif %}
