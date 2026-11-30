@@ -317,7 +317,6 @@ factory_defaults:
             fec: auto
             enable_storm_control: false
             storm_control_action: default
-            spanning_tree_port_type: none
             enable_netflow: false
           topology_switch_routed_interface:
             description: "NetAsCode Routed Interface"
