@@ -116,7 +116,6 @@ class PreparePlugin:
                     entry = nd_groups.setdefault(group_policy['name'], {
                         'name': group_policy['name'],
                         'description': 'nac_' + '_'.join(group_policy['name'].split()),
-                        'priority': group.get('priority', priority),
                         'priorities': set(),
                         'switch_serials': set(),
                     })
@@ -129,14 +128,14 @@ class PreparePlugin:
         policy_groups_nd = []
         for name in sorted(nd_groups):
             entry = nd_groups[name]
-            priorities = entry.pop('priorities')
+            priorities = sorted(entry.pop('priorities'), key=int)
+            # Deterministic: independent of the order of vxlan.policy.switches.
+            entry['priority'] = priorities[0]
             if len(priorities) > 1:
                 display.warning(
-                    f"Policy {name} is used with different priorities {sorted(priorities)} with policy_group_mode: true; "
-                    f"an ND policy group has one priority, using the NAC group priority {entry['priority']}."
+                    f"Policy {name} is used with different priorities {priorities} with policy_group_mode: true; "
+                    f"an ND policy group has one priority, using the lowest value {entry['priority']}."
                 )
-            else:
-                entry['priority'] = priorities.pop()
             entry['switch_serials'] = sorted(entry['switch_serials'])
             policy_groups_nd.append(entry)
 

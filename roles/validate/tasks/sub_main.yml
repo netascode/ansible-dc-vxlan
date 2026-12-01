@@ -83,6 +83,30 @@
   when: enhanced_rules_path is defined and enhanced_rules_path
   delegate_to: localhost
 
+# policy_group_mode is a group_vars control variable, not part of the data model,
+# so it cannot be checked by the data-model rules under files/rules/.
+- name: Verify policy_group_mode Value
+  ansible.builtin.assert:
+    that:
+      - (policy_group_mode | default(false) | string | lower) in ['true', 'false', 'yes', 'no', '1', '0']
+    fail_msg: "policy_group_mode '{{ policy_group_mode | default(false) }}' is invalid; allowed values: true, false."
+    quiet: true
+  delegate_to: localhost
+
+- name: Verify policy_group_mode Fabric Type
+  ansible.builtin.assert:
+    that:
+      - not (_pg_enabled and _pg_fabric_type in ['MSD', 'MCFG'] and _pg_policy_switches)
+    fail_msg: >-
+      policy_group_mode: true is not supported for fabric {{ inventory_hostname }} of type {{ _pg_fabric_type }};
+      supported: VXLAN_EVPN, eBGP_VXLAN, External, ISN. Set policy_group_mode: false for this fabric.
+    quiet: true
+  vars:
+    _pg_enabled: "{{ (policy_group_mode | default(false) | string | lower) in ['true', 'yes', '1'] }}"
+    _pg_fabric_type: "{{ data_model['data']['vxlan']['fabric']['type'] | default(data_model['data']['vxlan']['global']['fabric_type'] | default('')) }}"
+    _pg_policy_switches: "{{ data_model['data']['vxlan']['policy']['switches'] | default([]) | length > 0 }}"
+  delegate_to: localhost
+
 - name: Stat Factory Defaults
   ansible.builtin.stat:
     path: "{{ role_path }}/files/defaults.yml"

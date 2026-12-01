@@ -6,6 +6,7 @@ plugins/action/common/prepare_plugins/prep_003_list_defaults.py action-plugin-do
 plugins/action/common/prepare_plugins/prep_004_calculate_md5_policies.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/prepare_plugins/prep_005_resolve_env_vars.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/prepare_plugins/prep_006_policy_json_params.py action-plugin-docs # action plugin has no matching module to provide documentation
+plugins/action/common/prepare_plugins/prep_007_policy_groups.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/prepare_plugins/prep_104_topology_switches.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/prepare_plugins/prep_105_fabric_overlay.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/prepare_plugins/prep_106_topology_interfaces.py action-plugin-docs # action plugin has no matching module to provide documentation
@@ -21,6 +22,7 @@ plugins/action/common/read_run_map.py action-plugin-docs # action plugin has no 
 plugins/action/common/merge_defaults.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/dtc/add_device_check.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/dtc/manage_child_fabrics.py action-plugin-docs # action plugin has no matching module to provide documentation
+plugins/action/dtc/policy_groups.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/dtc/prepare_msite_child_fabrics_data.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/dtc/prepare_msite_data.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/dtc/fabric_check_sync.py action-plugin-docs # action plugin has no matching module to provide documentation
