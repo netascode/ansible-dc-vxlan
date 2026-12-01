@@ -111,7 +111,7 @@ def _prepare(value, validator, schema, path, hints, errors, alternatives):
 
 
 def _message(name, template, error, hints):
-    path, _, reason = error.partition(":")
+    path, reason = error.partition(":")[::2]
     path, reason = path.strip(), reason.strip()
     hint = hints.get(path)
     if path == template:
