@@ -31,6 +31,11 @@
 
 # Parameter to force all roles/sections to run
 force_run_all: false
+
+# Return the full module output (invocation, diff, response) of the create and
+# remove tasks instead of a short summary per step. For troubleshooting only:
+# known secret values are masked, but values shorter than 4 characters are not.
+nac_debug_module_output: false
 stage_remove: false
 
 # Parameters to enable/disable remove role tasks

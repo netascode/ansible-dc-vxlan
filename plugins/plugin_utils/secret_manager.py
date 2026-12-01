@@ -20,17 +20,18 @@
 # SPDX-License-Identifier: MIT
 
 """
-Secret Manager — Just-In-Time (JIT) secret resolution and zero-overhead
-egress redaction for DTC pipeline plugins.
+Secret Manager — Just-In-Time (JIT) secret resolution and value masking
+for DTC pipeline plugins.
 
-Invariants:
-  1. Data remains tokenized (``env_var_*`` and ``__nac_cred__:*``) inside
+How secrets are kept out of Ansible output:
+  1. Data stays tokenized (``env_var_*`` and ``__nac_cred__:*``) inside
      ``resource_data``, ``set_fact`` facts, rendered files, and disk caches.
-  2. Secrets are resolved transiently right before module/REST invocation
-     (merged into the omit-placeholder walk so zero extra traversals occur).
-  3. Every object returned to Ansible (results, msite_data, errors, exceptions)
-     is redacted by value in a single copy-on-write compiled regex pass, with
-     an O(1) fast-path skip when no secrets were resolved or observed.
+  2. Tokens are resolved on a temporary copy right before each module/REST
+     call (merged into the omit-placeholder walk).
+  3. The create/remove action plugins return only a short summary per step
+     (see dtc_action_base). ``redact()`` masks known secret values in that
+     summary (error messages included) and, when ``debug_module_output`` is
+     enabled, in the full module output.
 """
 
 from __future__ import absolute_import, division, print_function
@@ -40,6 +41,7 @@ __metaclass__ = type
 import json
 import os
 import re
+from collections.abc import Mapping
 
 from ansible.utils.display import Display
 
@@ -88,42 +90,82 @@ SENSITIVE_NVPAIR_KEYS = frozenset({
     'pimKeys',
 })
 
+# Secrets longer than this are matched as plain alternatives instead of being
+# added to the prefix tree (keeps the tree's regex nesting shallow).
+_TREE_MAX_SECRET_LEN = 256
+
+
+def _build_secret_matcher(secrets):
+    """
+    Compile one regex that matches any of ``secrets``, preferring the longest.
+
+    A flat ``s1|s2|...`` alternation makes the regex engine try every secret at
+    every character position, so its cost grows with the number of secrets
+    (about 1.7 ms per 1.5 KB string with 500 secrets). Factoring the secrets
+    into a prefix tree, e.g. ``ab(?:c|d)`` for ``abc`` and ``abd``, means each
+    position is checked against at most one character per tree level, which
+    keeps the cost almost flat as the list grows (about 0.18 ms at 500 secrets).
+    """
+    tree = {}
+    long_secrets = []
+    for secret in secrets:
+        if len(secret) > _TREE_MAX_SECRET_LEN:
+            long_secrets.append(secret)
+            continue
+        node = tree
+        for char in secret:
+            node = node.setdefault(char, {})
+        node[''] = None  # a secret ends here
+
+    def emit(node):
+        branches = [re.escape(char) + emit(child) for char, child in sorted(node.items()) if char]
+        if not branches:
+            return ''
+        body = branches[0] if len(branches) == 1 else '(?:' + '|'.join(branches) + ')'
+        if '' in node:
+            # A shorter secret ends here: the optional (greedy) group tries the
+            # longer secret first, so a secret is never half-masked.
+            return '(?:' + body + ')?'
+        return body
+
+    # Long secrets first, so a shorter secret that is their prefix cannot win.
+    parts = [re.escape(s) for s in sorted(long_secrets, key=len, reverse=True)]
+    if tree:
+        parts.append(emit(tree))
+    return re.compile('|'.join(parts))
+
 
 class SecretManager:
     """
     Per-action-run JIT secret resolver and value-based egress redactor.
     """
 
-    def __init__(self, task_vars=None, data_model=None):
+    def __init__(self, task_vars=None, data_model=None, templar=None, scan_environment=False):
         self._task_vars = task_vars or {}
         self._data_model = data_model or {}
+        self._templar = templar
         self._secrets = set()
-        self._has_short_secret = False
+        self._short_secret_seen = False
         self._short_secret_warned = False
         self._rx = None
         self._dirty = False
         self._switch_cred_index = None
-        self._register_env_var_secrets()
+        if scan_environment:
+            self._register_env_var_secrets()
 
     def _register_env_var_secrets(self):
         """
-        Pre-register all ``env_var_*`` values present in the process environment.
+        Register every ``env_var_*`` value present in the process environment.
 
-        Cost: O(#env vars) (~5 microseconds) once per action run.
-        Why: Ensures secrets referenced by a child fabric (e.g. embedded in a
-        child fabric's ``AAA_SERVER_CONF`` or freeform blocks) are still
-        redacted when echoed back to a parent MSD/MCFG host via
-        ``_prepare_msite_data``, even though the parent host never directly
-        resolved that token. Leaves ``_secrets`` empty (preserving the O(1)
-        redaction fast path) when no ``env_var_*`` variables are exported.
+        Only used when full module output is requested (debug mode). The full
+        output can contain secrets this host never resolved itself, e.g. a child
+        fabric's ``AAA_SERVER_CONF`` echoed to the parent MSD/MCFG host by
+        ``_prepare_msite_data``. In the default summary mode that data is not
+        returned, so the scan (and the larger list of values to match) is skipped.
         """
         for env_key, env_val in os.environ.items():
             if env_key.startswith(ENV_VAR_PREFIX) and env_val:
                 self.register(env_val)
-
-    @property
-    def has_secrets(self):
-        return bool(self._secrets or self._has_short_secret)
 
     # ══════════════════════════════════════════════════════════════════════════
     # Registration
@@ -133,22 +175,22 @@ class SecretManager:
         """
         Register a resolved or controller-echoed secret value for redaction.
 
-        Values shorter than ``MIN_VALUE_REDACT_LEN`` are not added as global
-        substring needles (to avoid corrupting unrelated fields such as VLAN IDs
-        or booleans); instead they set ``_has_short_secret`` so ``invocation``
-        and known sensitive keys are masked by key.
+        Values shorter than ``MIN_VALUE_REDACT_LEN`` are not masked by value
+        (that would corrupt unrelated fields such as VLAN IDs or booleans); they
+        are only masked under known NDFC secret keys. The default summary output
+        does not carry module data, so this matters only in debug mode.
         """
         if not isinstance(value, str) or not value or value == MASK:
             return
 
         if len(value) < MIN_VALUE_REDACT_LEN:
-            self._has_short_secret = True
+            self._short_secret_seen = True
             if not self._short_secret_warned:
                 self._short_secret_warned = True
                 display.warning(
-                    f"Resolved secret shorter than {MIN_VALUE_REDACT_LEN} characters; "
-                    "value-based redaction skipped to avoid corrupting output, "
-                    "falling back to key/invocation redaction."
+                    f"A secret value shorter than {MIN_VALUE_REDACT_LEN} characters "
+                    "cannot be masked by value; it is masked only under known NDFC "
+                    "secret keys. Keep nac_debug_module_output disabled outside labs."
                 )
             return
 
@@ -232,13 +274,8 @@ class SecretManager:
 
         if kind == 'hostvar' and len(parts) == 2:
             var_name = parts[1]
-            host_name = self._task_vars.get('inventory_hostname', '')
-            hostvars = self._task_vars.get('hostvars', {})
-            host_entry = hostvars.get(host_name, {}) if isinstance(hostvars, dict) else {}
-            resolved = host_entry.get(var_name, '')
-            if resolved == '':
-                resolved = self._task_vars.get(var_name, '')
-            if isinstance(resolved, str) and ENV_VAR_PREFIX in resolved:
+            resolved = self._lookup_hostvar(var_name)
+            if ENV_VAR_PREFIX in resolved:
                 resolved = self.resolve_value(resolved, path=var_name)
             else:
                 self.register(resolved)
@@ -259,6 +296,34 @@ class SecretManager:
             return resolved
 
         return token
+
+    def _lookup_hostvar(self, var_name):
+        """
+        Read a host variable the same way ``get_credentials`` reads it.
+
+        ``task_vars['hostvars']`` is Ansible's HostVars mapping (not a dict).
+        Reading through it renders Jinja expressions such as env lookups and
+        decrypts vault values. The raw ``task_vars`` value is only a fallback,
+        templated here if it still holds a Jinja expression.
+        """
+        host_name = self._task_vars.get('inventory_hostname', '')
+        hostvars = self._task_vars.get('hostvars')
+        value = ''
+        if isinstance(hostvars, Mapping):
+            try:
+                value = hostvars[host_name].get(var_name, '')
+            except (KeyError, TypeError, AttributeError):
+                value = ''
+        if value in ('', None):
+            value = self._task_vars.get(var_name, '')
+            if isinstance(value, str) and '{{' in value and self._templar is not None:
+                value = self._templar.template(value)
+        if value is None:
+            return ''
+        if not isinstance(value, str):
+            # e.g. a vault-encrypted value: str() returns the decrypted text
+            value = str(value)
+        return value
 
     def resolve_value(self, value, path=''):
         """
@@ -338,44 +403,30 @@ class SecretManager:
     # ══════════════════════════════════════════════════════════════════════════
 
     def _get_regex(self):
-        """Lazily compile a single longest-first alternation regex."""
+        """Compile (once per change of the secret list) the secret matcher."""
         if not self._secrets:
             return None
         if self._dirty or self._rx is None:
-            # Longest-first prevents a shorter secret from partially masking a
-            # longer secret that contains it as a substring.
-            ordered = sorted(self._secrets, key=len, reverse=True)
-            self._rx = re.compile('|'.join(re.escape(s) for s in ordered))
+            self._rx = _build_secret_matcher(self._secrets)
             self._dirty = False
         return self._rx
 
-    def scrub_text(self, text):
-        """Scrub all registered secrets from a plain text string (e.g. msg/error)."""
-        if not isinstance(text, str) or not self._secrets:
-            return text
-        rx = self._get_regex()
-        if rx is None or not rx.search(text):
-            return text
-        return rx.sub(MASK, text)
-
     def redact(self, obj):
         """
-        Recursively redact all registered secret values (and sensitive NDFC
-        nvPair keys) from an egress object before returning to Ansible.
+        Return ``obj`` with every registered secret value replaced by ``MASK``,
+        and every value stored under a known NDFC secret key masked.
 
-        Performance:
-          - O(1) instant return when no secrets were resolved or observed.
-          - Copy-on-write: subtrees without matches are returned by identity
-            with zero allocations.
-          - Single C-level regex scan per string leaf.
+        Used on what the action plugins return to Ansible: the short summary
+        by default, the full module output in debug mode.
+
+          - Returns ``obj`` untouched when no secret was resolved or observed.
+          - Copy-on-write: subtrees without matches are returned as-is.
+          - One regex scan per string (dict keys included).
         """
-        # Also check if any key in SENSITIVE_NVPAIR_KEYS was seen so even short
-        # NDFC-echoed nvPairs are redacted in place.
-        if not self._secrets and not self._has_short_secret:
+        if not self._secrets and not self._short_secret_seen:
             return obj
 
         rx = self._get_regex()
-        has_short = self._has_short_secret
         sensitive_keys = SENSITIVE_NVPAIR_KEYS
         env_prefix = ENV_VAR_PREFIX
         mask = MASK
@@ -384,14 +435,6 @@ class SecretManager:
             if isinstance(node, str):
                 if rx is not None and rx.search(node):
                     return rx.sub(mask, node)
-                return node
-
-            if isinstance(node, bytes):
-                if rx is None:
-                    return node
-                decoded = node.decode('utf-8', errors='surrogateescape')
-                if rx.search(decoded):
-                    return rx.sub(mask, decoded).encode('utf-8', errors='surrogateescape')
                 return node
 
             if isinstance(node, dict):
@@ -410,15 +453,6 @@ class SecretManager:
                         and val != mask
                     ):
                         new_val = mask
-                    elif (
-                        has_short
-                        and key == 'invocation'
-                        and isinstance(val, dict)
-                        and 'module_args' in val
-                    ):
-                        new_val = dict(val)
-                        new_val['module_args'] = '<redacted: short secret present>'
-                        new_val = _redact(new_val)
                     else:
                         new_val = _redact(val)
 
@@ -449,16 +483,6 @@ class SecretManager:
                     elif changed:
                         new_list.append(new_item)
                 return new_list if changed else node
-
-            if isinstance(node, tuple):
-                changed = False
-                new_items = []
-                for item in node:
-                    new_item = _redact(item)
-                    if new_item is not item:
-                        changed = True
-                    new_items.append(new_item)
-                return tuple(new_items) if changed else node
 
             return node
 

@@ -341,6 +341,7 @@ class PipelineRunnerBase(ABC):
                     'resource_name': resource_name,
                     'module': module,
                     'status': 'failed',
+                    'items': len(data) if isinstance(data, list) else None,
                     'result': result,
                 })
                 return {
@@ -365,6 +366,7 @@ class PipelineRunnerBase(ABC):
                 'module': module,
                 'status': 'ok',
                 'changed': changed,
+                'items': len(data) if isinstance(data, list) else None,
                 'result': result,
             })
 
@@ -539,9 +541,10 @@ class PipelineRunnerBase(ABC):
             },
         )
 
-        # Store raw result in task_vars for Jinja2 overlay template rendering,
-        # and register any sensitive child-fabric nvPairs (e.g. BGP_AUTH_KEY)
-        # so egress redaction scrubs them from msite_data and step_results.
+        # Store raw result in task_vars for Jinja2 overlay template rendering.
+        # Register sensitive child-fabric nvPairs (e.g. BGP_AUTH_KEY) so they are
+        # masked in error messages and in debug output. The copy returned to
+        # Ansible is trimmed to switch names/serials/roles (dtc_action_base).
         if self.secret_manager is not None:
             self.secret_manager.register_sensitive_nvpairs(result)
 

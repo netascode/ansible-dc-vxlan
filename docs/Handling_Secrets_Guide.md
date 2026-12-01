@@ -146,4 +146,10 @@ This pattern works in any freeform field (`aaa_freeform`, `banner_freeform`, `bo
 
 * If an environment variable changes, the change will not be detected in case of a diff run (enabled by default), because the configuration in the data YAML files still looks the same. To enforce a new lookup, you can set the `force_run_all` parameter to true.
 
-* `env_var_` tokens remain unresolved in rendered payload files, `resource_data` facts, and temporary cache files, and are resolved just-in-time immediately before each Nexus Dashboard call. Resolved values (and controller-echoed fabric secret `nvPairs`) are redacted (`********`) from NaC collection action-plugin outputs before Ansible logs them. However, if standalone `cisco.dcnm` module-level debug logging is enabled, or if custom user roles outside `cisco.nac_dc_vxlan` call `dcnm_rest` / `set_fact` without `no_log: true`, secrets can still be logged by those components. Values shorter than 4 characters cannot be safely redacted by substring and fall back to key/`invocation` redaction.
+* `env_var_` tokens remain unresolved in rendered payload files, `resource_data` facts, and temporary cache files. They are resolved just before each Nexus Dashboard call, on a temporary copy.
+
+* The create and remove tasks return a short summary per step (resource, status, changed, item count, and the error message if a step fails) plus the switch names, serial numbers and roles that the deploy stage needs. Full module output is not returned, so resolved values and secrets echoed by Nexus Dashboard do not reach the Ansible output or log. Known secret values in error messages are masked (`********`).
+
+* For troubleshooting, set `nac_debug_module_output: true` to get the full module output of the create and remove tasks. Known secret values are masked in it, but values shorter than 4 characters cannot be masked. Use it only with test secrets.
+
+* Standalone `cisco.dcnm` module debug logging, and custom roles that call `dcnm_rest` or `set_fact` without `no_log: true`, are outside this protection and can still log secrets.
