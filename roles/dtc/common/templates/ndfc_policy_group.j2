@@ -1,0 +1,49 @@
+---
+# This ND policy group config data structure is auto-generated
+# DO NOT EDIT MANUALLY
+#
+# One ND policy group per NAC policy (policy_group_mode: true).
+# Each item is emitted as JSON so templateInputs keep their exact string values.
+{% for pg in data_model_extended.vxlan.policy.policy_groups_nd | default([]) %}
+{% set policy_match = data_model_extended.vxlan.policy.policies | selectattr('name', 'equalto', pg.name) | first %}
+{% set filename = policy_match.filename | default('') %}
+{% if policy_match.template_vars is defined and policy_match.template_vars %}
+{% set template_inputs = policy_match.template_vars %}
+{% elif filename and ('.yaml' in filename or '.yml' in filename) %}
+{% set template_inputs = lookup('ansible.builtin.file', filename) | from_yaml %}
+{% elif filename %}
+{% set template_inputs = {'CONF': lookup('ansible.builtin.file', filename) | trim} %}
+{% else %}
+{% set template_inputs = {} %}
+{% endif %}
+{# Values are normalised exactly as ndfc_policy.j2 renders them for the
+   per-switch path, so a policy is identical in both policy_group_mode values:
+     BANNER                      -> YAML "|"  block: one trailing newline
+     CONF / DOMAIN_CONF, multiline -> YAML "|-" block: no trailing newline
+     blank values                -> ""
+     everything else             -> string, trimmed #}
+{% set inputs = namespace(values={}) %}
+{% for key, value in template_inputs.items() %}
+{% set text = value if value is string else value | string %}
+{% if key == "BANNER" %}
+{% set text = text.rstrip('\n') ~ '\n' %}
+{% elif key in ["CONF", "DOMAIN_CONF"] or '\n' in text %}
+{% set text = text.rstrip('\n') %}
+{% elif text is match("(^$|^\s*$|^\"\s*\"|^\'\s*\'$)") %}
+{% set text = "" %}
+{% else %}
+{% set text = text | trim %}
+{% endif %}
+{% set _ = inputs.values.update({key: text}) %}
+{% endfor %}
+{% set item = {
+  'description': pg.description,
+  'templateName': policy_match.template_name | default(defaults.vxlan.policy.template_name, true),
+  'entityType': 'switch',
+  'entityName': 'SWITCH',
+  'priority': pg.priority,
+  'switchIds': pg.switch_serials,
+  'templateInputs': inputs.values
+} %}
+- {{ item | to_json }}
+{% endfor %}

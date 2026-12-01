@@ -99,6 +99,13 @@ remove_resources:
       delete_mode_guard: policy_delete_mode
       tag: rr_manage_policy
 
+    - resource_name: policy_group
+      module: _policy_groups
+      state: deleted
+      change_flag_guard: changes_detected_policy_group
+      delete_mode_guard: policy_delete_mode
+      tag: rr_manage_policy
+
     - resource_name: interface_all
       module: dcnm_interface
       state: deleted
@@ -204,6 +211,13 @@ remove_resources:
       delete_mode_guard: policy_delete_mode
       tag: rr_manage_policy
 
+    - resource_name: policy_group
+      module: _policy_groups
+      state: deleted
+      change_flag_guard: changes_detected_policy_group
+      delete_mode_guard: policy_delete_mode
+      tag: rr_manage_policy
+
     - resource_name: interface_all
       module: dcnm_interface
       state: deleted
@@ -296,6 +310,13 @@ remove_resources:
       delete_mode_guard: policy_delete_mode
       tag: rr_manage_policy
 
+    - resource_name: policy_group
+      module: _policy_groups
+      state: deleted
+      change_flag_guard: changes_detected_policy_group
+      delete_mode_guard: policy_delete_mode
+      tag: rr_manage_policy
+
     - resource_name: interface_all
       module: dcnm_interface
       state: deleted
@@ -330,6 +351,13 @@ remove_resources:
       state: null
       data_model_guard: vxlan.topology.switches
       change_flag_guard: changes_detected_policy
+      delete_mode_guard: policy_delete_mode
+      tag: rr_manage_policy
+
+    - resource_name: policy_group
+      module: _policy_groups
+      state: deleted
+      change_flag_guard: changes_detected_policy_group
       delete_mode_guard: policy_delete_mode
       tag: rr_manage_policy
 
