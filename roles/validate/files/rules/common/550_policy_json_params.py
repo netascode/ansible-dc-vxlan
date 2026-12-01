@@ -9,6 +9,7 @@ from yamale.validators import Any as AnyValidator, DefaultValidators, Enum, Incl
 _REGISTRY_CACHE = None
 _SCHEMA_CACHE = None
 _ENV_VAR_TOKEN = re.compile(r"env_var_\w+")
+_SAFE_REASONS = ("Required field missing", "Unexpected element", "expected ")
 
 
 def _resource_path(name):
@@ -110,14 +111,19 @@ def _prepare(value, validator, schema, path, hints, errors, alternatives):
 
 
 def _message(name, template, error, hints):
-    path, separator, reason = error.partition(": ")
+    path, _, reason = error.partition(":")
+    path, reason = path.strip(), reason.strip()
     hint = hints.get(path)
     if path == template:
         path = "template_vars"
     elif path.startswith(template + "."):
         path = "template_vars" + path[len(template):]
     path = re.sub(r"\.(\d+)(?=\.|$)", r"[\1]", path)
-    message = f"Policy '{name}' {path}{separator}{reason}"
+    # Yamale embeds the rejected value in most reasons; it may carry credentials.
+    if not reason.startswith(_SAFE_REASONS):
+        kind = re.search(r"is not an? (\w+)\.?$", reason)
+        reason = f"is not a {kind[1]}." if kind else "has an invalid value."
+    message = f"Policy '{name}' {path}: {reason}"
     return message + (f" Expected: {hint}" if hint else "")
 
 
