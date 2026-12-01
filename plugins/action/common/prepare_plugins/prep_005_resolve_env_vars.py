@@ -65,8 +65,15 @@ def resolve_env_var_token(token, path):
     return resolved
 
 
-def resolve_env_vars_in_string(value, path):
+def resolve_env_vars_in_string_with_values(value, path):
+    """
+    Resolve env_var_ tokens in a plain string and also return the resolved values.
+
+    Returns:
+        (new_value, resolved_count, resolved_values)
+    """
     resolved_count = 0
+    resolved_values = []
 
     def replace_match(match):
         nonlocal resolved_count
@@ -74,30 +81,60 @@ def resolve_env_vars_in_string(value, path):
         replacement = resolve_env_var_token(token, path)
         if replacement != token:
             resolved_count += 1
+        if replacement:
+            resolved_values.append(replacement)
         return replacement
 
     new_value = ENV_VAR_PATTERN.sub(replace_match, value)
+    return new_value, resolved_count, resolved_values
+
+
+def resolve_env_vars_in_string(value, path):
+    new_value, resolved_count, _values = resolve_env_vars_in_string_with_values(value, path)
     return new_value, resolved_count
 
 
-def resolve_env_vars_in_value(value, path):
+def _resolve_decoded_json_with_values(data, path, resolved_values):
+    """In-place resolution on a freshly decoded JSON object, recording resolved values."""
+    resolved_count = 0
+
+    if isinstance(data, dict):
+        for key, value in data.items():
+            current_path = f"{path}.{key}" if path else key
+            if isinstance(value, str) and ENV_VAR_PREFIX in value:
+                new_val, count, vals = resolve_env_vars_in_value_pure(value, current_path)
+                data[key] = new_val
+                resolved_count += count
+                resolved_values.extend(vals)
+            elif isinstance(value, (dict, list)):
+                resolved_count += _resolve_decoded_json_with_values(value, current_path, resolved_values)
+    elif isinstance(data, list):
+        for index, item in enumerate(data):
+            current_path = f"{path}[{index}]"
+            if isinstance(item, str) and ENV_VAR_PREFIX in item:
+                new_val, count, vals = resolve_env_vars_in_value_pure(item, current_path)
+                data[index] = new_val
+                resolved_count += count
+                resolved_values.extend(vals)
+            elif isinstance(item, (dict, list)):
+                resolved_count += _resolve_decoded_json_with_values(item, current_path, resolved_values)
+
+    return resolved_count
+
+
+def resolve_env_vars_in_value_pure(value, path=''):
     """
-    Resolve env_var_ tokens in a single string value, JSON-aware.
+    Resolve env_var_ tokens in a single string value without mutating caller data,
+    returning every resolved secret value so callers (e.g. SecretManager) can
+    register them for output redaction.
 
-    If the value is a JSON-encoded string carrying env_var_ tokens (e.g. a
-    prep_006-encoded policy nvPair like '{"REMARK_COMMENT":"env_var_X"}'),
-    decode it, resolve tokens in the decoded scalar leaves, and re-serialize
-    with the same compact separators prep_006 uses. This guarantees the
-    substituted value is JSON-escaped, so quotes/backslashes/newlines in the
-    env var cannot corrupt or re-interpret the JSON.
+    JSON-aware: if ``value`` is a JSON-encoded string carrying env_var_ tokens
+    (e.g. a prep_006-encoded policy nvPair), decodes it, resolves tokens in the
+    decoded scalar leaves, and re-serializes with compact separators (``(",", ":")``)
+    so quotes/backslashes/newlines cannot corrupt the JSON structure.
 
-    Callers only invoke this for strings that contain env_var_, so a
-    placeholder-free JSON string is never decoded/re-encoded and keeps its
-    exact original bytes. A value that contains env_var_ but is not valid
-    JSON falls back to the original raw-substitution behavior.
-
-    Returns (new_value, resolved_count). The count reflects token
-    substitutions only; JSON decode/encode never contributes to it.
+    Returns:
+        (new_value, resolved_count, resolved_values)
     """
     stripped = value.strip()
     if stripped[:1] in ('{', '['):
@@ -106,10 +143,22 @@ def resolve_env_vars_in_value(value, path):
         except (ValueError, TypeError):
             decoded = None
         if decoded is not None:
-            count = resolve_env_vars_recursive(decoded, path)
-            return json.dumps(decoded, separators=(",", ":")), count
+            resolved_values = []
+            count = _resolve_decoded_json_with_values(decoded, path, resolved_values)
+            return json.dumps(decoded, separators=(",", ":")), count, resolved_values
 
-    return resolve_env_vars_in_string(value, path)
+    return resolve_env_vars_in_string_with_values(value, path)
+
+
+def resolve_env_vars_in_value(value, path):
+    """
+    Resolve env_var_ tokens in a single string value, JSON-aware.
+
+    Returns (new_value, resolved_count). The count reflects token
+    substitutions only; JSON decode/encode never contributes to it.
+    """
+    new_value, count, _values = resolve_env_vars_in_value_pure(value, path)
+    return new_value, count
 
 
 def resolve_env_vars_recursive(data, path=''):
@@ -147,8 +196,9 @@ def validate_env_vars_recursive(data, path='', missing=None, validated=None):
     Walk the data structure and validate that all env_var_ tokens have
     corresponding environment variables set, without resolving them.
 
-    Tokens remain as-is in the data so that rendered files do not
-    contain secrets. Runtime resolution happens in build_resource_data.
+    Tokens remain as-is in the data so that rendered files, resource_data,
+    Ansible facts, and disk caches never contain secrets. Just-in-time
+    resolution happens inside NdfcModuleExecutor right before module execution.
 
     Aggregates every missing token together with its data model path into
     the ``missing`` list so the caller can fail closed with a single,
@@ -204,7 +254,7 @@ class PreparePlugin:
         # Fail closed: stop here (during validate, before any rendering or NDFC
         # mutation) if any referenced env var is missing, so a literal env_var_
         # token can never reach NDFC as a credential value. Tokens are kept as
-        # placeholders; runtime resolution happens in build_resource_data.
+        # placeholders; JIT resolution happens at module execution time.
         validated_count, missing = validate_env_vars_recursive(data_model)
 
         if missing:

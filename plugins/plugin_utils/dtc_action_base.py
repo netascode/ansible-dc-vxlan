@@ -45,6 +45,9 @@ from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.registry_loader
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.ndfc_executor import (
     NdfcModuleExecutor,
 )
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.secret_manager import (
+    SecretManager,
+)
 
 display = Display()
 
@@ -105,8 +108,15 @@ class DtcPipelineActionBase(ActionBase):
                     f"Registry validation warnings: {validation['warnings']}"
                 )
 
+        secret_manager = SecretManager(
+            task_vars=task_vars,
+            data_model=params.get('data_model'),
+        )
+
         try:
-            executor = NdfcModuleExecutor(self, task_vars, tmp)
+            executor = NdfcModuleExecutor(
+                self, task_vars, tmp, secret_manager=secret_manager
+            )
             runner = self._create_runner(params, executor, task_vars)
             result = runner.run_pipeline()
 
@@ -121,6 +131,10 @@ class DtcPipelineActionBase(ActionBase):
 
         except Exception as e:
             results['failed'] = True
-            results['msg'] = f"{self.OPERATION_LABEL} failed: {str(e)}"
+            results['msg'] = secret_manager.scrub_text(
+                f"{self.OPERATION_LABEL} failed: {str(e)}"
+            )
 
-        return results
+        # Single egress redaction boundary: O(1) no-op when no secrets were
+        # resolved or observed; copy-on-write single compiled-regex pass otherwise.
+        return secret_manager.redact(results)

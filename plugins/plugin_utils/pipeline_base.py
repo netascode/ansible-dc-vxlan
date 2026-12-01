@@ -99,6 +99,7 @@ class PipelineRunnerBase(ABC):
         self.run_map_diff_run = to_bool(params.get('run_map_diff_run', MISSING), 'run_map_diff_run', True)
         self.force_run_all = to_bool(params.get('force_run_all', MISSING), 'force_run_all', False)
         self.executor = executor
+        self.secret_manager = getattr(executor, 'secret_manager', None)
         self.task_vars = task_vars
 
         # Load pipeline from registry
@@ -538,8 +539,12 @@ class PipelineRunnerBase(ABC):
             },
         )
 
-        # Store for Jinja2 template access under the fabric-type-specific name
-        # that MSD/MCFG templates already reference
+        # Store raw result in task_vars for Jinja2 overlay template rendering,
+        # and register any sensitive child-fabric nvPairs (e.g. BGP_AUTH_KEY)
+        # so egress redaction scrubs them from msite_data and step_results.
+        if self.secret_manager is not None:
+            self.secret_manager.register_sensitive_nvpairs(result)
+
         var_name = f"runtime_{self.fabric_type.lower()}_data_model"
         self.task_vars[var_name] = result
         self.msite_data = result
@@ -666,9 +671,8 @@ class PipelineRunnerBase(ABC):
                     f"Failed to load overlay cache, re-rendering: {e}"
                 )
             finally:
-                # Cache may hold resolved env_var_ secrets: remove it as soon as
-                # it has been consumed (or failed to load) so plaintext does not
-                # persist after the run.
+                # Defense in depth: remove the overlay cache as soon as it has
+                # been consumed (or failed to load). Cached data stays tokenized.
                 try:
                     os.remove(cache_file)
                 except OSError:
@@ -727,7 +731,7 @@ class PipelineRunnerBase(ABC):
                     'resource_data': self._make_json_safe(new_resource_data),
                     'change_flags': dict(new_change_flags),
                 }
-                # Cache can carry resolved env_var_ secrets: restrict to owner rw.
+                # Defense in depth: restrict cache file to owner rw (data stays tokenized).
                 fd = os.open(cache_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with os.fdopen(fd, 'w') as f:
                     json.dump(cache_data, f)

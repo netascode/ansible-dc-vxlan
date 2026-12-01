@@ -54,7 +54,13 @@ class NdfcModuleExecutor:
         'cisco.dcnm.dcnm_network',
     })
 
-    def __init__(self, action_module, task_vars, tmp=None):
+    # Fabric modules whose responses echo fabric nvPairs (including *_PREV keys)
+    FABRIC_MODULES = frozenset({
+        'cisco.dcnm.dcnm_fabric',
+        'cisco.dcnm.dcnm_fabric_group',
+    })
+
+    def __init__(self, action_module, task_vars, tmp=None, secret_manager=None):
         """
         Initialize the executor.
 
@@ -62,10 +68,13 @@ class NdfcModuleExecutor:
             action_module: Reference to the ActionModule instance for _execute_module.
             task_vars: Ansible task variables.
             tmp: Temporary directory (Ansible internal).
+            secret_manager: Optional SecretManager for JIT token resolution and
+                tracking controller-echoed fabric secrets.
         """
         self.action_module = action_module
         self.task_vars = task_vars
         self.tmp = tmp
+        self.secret_manager = secret_manager
 
     def execute(self, module_name, state, config, fabric_name, save=None, deploy=None, fabric_param='fabric', skip_validation=None, patch_version=None):
         """
@@ -92,10 +101,13 @@ class NdfcModuleExecutor:
         Returns:
             Module result dict.
         """
-        # Strip omit placeholders from config before passing to modules.
-        # Ansible's TaskExecutor calls remove_omit() on module_args for native
-        # YAML tasks, but our programmatic invocation bypasses that path.
-        config = self._remove_omit_placeholders(config)
+        # Strip omit placeholders and resolve env_var_* / __nac_cred__:* tokens
+        # just-in-time in a single tree traversal. The resolved copy lives only
+        # on this call stack and is never written back into resource_data.
+        if self.secret_manager is not None:
+            config = self.secret_manager.prepare_and_resolve(config, strip_omit=True)
+        else:
+            config = self._remove_omit_placeholders(config)
 
         module_args = {
             'state': state,
@@ -127,14 +139,19 @@ class NdfcModuleExecutor:
             module_args['use_desc_as_key'] = True
 
         if module_name in self.MODULES_WITH_ACTION_PLUGINS:
-            return self._execute_via_action_plugin(module_name, module_args)
+            result = self._execute_via_action_plugin(module_name, module_args)
+        else:
+            result = self.action_module._execute_module(
+                module_name=module_name,
+                module_args=module_args,
+                task_vars=self.task_vars,
+                tmp=self.tmp,
+            )
 
-        return self.action_module._execute_module(
-            module_name=module_name,
-            module_args=module_args,
-            task_vars=self.task_vars,
-            tmp=self.tmp,
-        )
+        if self.secret_manager is not None and module_name in self.FABRIC_MODULES:
+            self.secret_manager.register_sensitive_nvpairs(result)
+
+        return result
 
     def execute_rest(self, method, path, json_data=None):
         """
@@ -146,17 +163,23 @@ class NdfcModuleExecutor:
             json_data: Optional JSON string for request body (POST/PUT).
 
         Returns:
-            Module result dict.
+            Module result dict (unredacted for internal callers; redacted at
+            the action-plugin egress boundary).
         """
         module_args = {"method": method, "path": path}
         if json_data is not None:
+            if self.secret_manager is not None and isinstance(json_data, str):
+                json_data = self.secret_manager.resolve_value(json_data, path=path)
             module_args["json_data"] = json_data
-        return self.action_module._execute_module(
+        result = self.action_module._execute_module(
             module_name="cisco.dcnm.dcnm_rest",
             module_args=module_args,
             task_vars=self.task_vars,
             tmp=self.tmp,
         )
+        if self.secret_manager is not None and '/control/fabrics/' in path:
+            self.secret_manager.register_sensitive_nvpairs(result)
+        return result
 
     def execute_plugin(self, module_name, module_args):
         """
