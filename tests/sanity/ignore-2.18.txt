@@ -48,3 +48,4 @@ plugins/action/dtc/parse_nd_smu_versions.py action-plugin-docs # action plugin h
 plugins/action/dtc/remove_resources.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/dtc/underlay_ip_manual_allocation_filter.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/validate_control_flags.py action-plugin-docs # action plugin has no matching module to provide documentation
+resources/policy_json_params_schema.yml yamllint!skip # Yamale schema

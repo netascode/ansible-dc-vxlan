@@ -56,3 +56,4 @@ plugins/action/dtc/remove_resources.py action-plugin-docs # action plugin has no
 plugins/action/dtc/underlay_ip_manual_allocation_filter.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/validate_control_flags.py action-plugin-docs # action plugin has no matching module to provide documentation
 plugins/action/common/validate_control_flags.py import-3.10!skip
+resources/policy_json_params_schema.yml yamllint!skip # Yamale schema
