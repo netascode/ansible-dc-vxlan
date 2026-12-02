@@ -35,13 +35,14 @@ class Rule:
                 for idx, entry in enumerate(servers, start=1):
                     if not isinstance(entry, dict):
                         continue
-                    address = entry.get('ip_address')
+                    addr_key = 'ipv4_address' if interface.get('mode') == 'vlan' else 'ip_address'
+                    address = entry.get(addr_key)
                     vrf = entry.get('vrf')
                     if address is None:
                         results.append(
                             f"For switch {switch.get('name')} "
                             f"interface {interface.get('name')} "
-                            f"dhcp_relay_servers entry {idx} is missing 'ip_address'."
+                            f"dhcp_relay_servers entry {idx} is missing '{addr_key}'."
                         )
                     if vrf is None:
                         results.append(
