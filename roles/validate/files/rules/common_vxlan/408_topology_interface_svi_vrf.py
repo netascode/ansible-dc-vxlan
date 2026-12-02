@@ -1,5 +1,5 @@
 class Rule:
-    id = "407"
+    id = "408"
     description = (
         "Verify SVIs on non-ToR switches in VXLAN EVPN fabrics use only the "
         "default VRF; a non-default VRF on an SVI is valid only on a ToR switch"
