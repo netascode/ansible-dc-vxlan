@@ -1,9 +1,10 @@
 requests
-nac-yaml==2.0.0
-nac-validate==2.0.0
+nac-yaml>=2.1.0
+nac-validate>=2.0.0
 # C accelerator for the safe YAML loader: cuts model load ~13s -> ~3.5s on large fabrics.
-# Not pulled in automatically by nac-yaml; without it the safe loader falls back to pure Python.
+# Not pulled in automatically by nac-yaml < 2.2.1; without it the safe loader falls back to pure Python.
 ruamel.yaml.clib
+yamale>=6.1.0
 macaddress
 netaddr
 packaging

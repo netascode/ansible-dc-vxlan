@@ -207,7 +207,7 @@ class ActionModule(ActionBase):
 
     @staticmethod
     def _is_patch_enabled(selected_smu, active_smu_versions):
-        return bool(selected_smu) and selected_smu in active_smu_versions
+        return selected_smu.startswith(ActionModule.SMU_ND_VERSION + ".") and selected_smu in active_smu_versions
 
     def _get_smu_versions(self, executor, nd_version):
         if not version_compare(nd_version, self.SMU_ND_VERSION, "=="):

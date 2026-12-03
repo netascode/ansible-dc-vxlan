@@ -37,6 +37,12 @@
           'cisco.dcnm.dcnm': 'Direct to Controller (DTC)'
         }[ansible_network_os] | default('Unknown') }}"
 
+# Strictly validate boolean control flags (force_run_all, stage_remove, *_delete_mode)
+# before any controller change; '-e key=value' extra vars arrive as strings.
+- name: Validate Boolean Control Flags
+  cisco.nac_dc_vxlan.common.validate_control_flags:
+  delegate_to: localhost
+
 - name: Perform Required Syntax and Semantic Model Validation
   cisco.nac_dc_vxlan.common.nac_dc_validate:
     schema: "{{ schema_path | default('', true) }}"
@@ -157,5 +163,5 @@
   ansible.builtin.import_tasks: cleanup_model_files.yml
   when:
     - check_roles['save_previous']
-    - ((force_run_all is defined) and (force_run_all is true|bool))
+    - (force_run_all | default(false) | bool)
   delegate_to: localhost

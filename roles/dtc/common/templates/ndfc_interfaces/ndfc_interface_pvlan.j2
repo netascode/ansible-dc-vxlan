@@ -1,0 +1,69 @@
+{% from 'macros/translate_setting.j2' import translate %}
+{% from 'macros/convert_ranges.j2' import convert_ranges as convert_ranges %}
+---
+# This NDFC PVLAN host interface data structure is auto-generated
+# DO NOT EDIT MANUALLY
+#
+
+{% for interface in interface_list %}
+{% set pvlan_mode = interface['pvlan_mode'] %}
+- name: {{ interface['name'] }}
+  type: eth
+  switch:
+{% if interface['_mgmt_ipv4'] is defined %}
+    - {{ interface['_mgmt_ipv4']}}
+{% elif (interface['_mgmt_ipv4'] is not defined) and (interface['_mgmt_ipv6'] is defined)  %}
+    - {{ interface['_mgmt_ipv6']}}
+{% endif %}
+  deploy: false
+  profile:
+    mode: pvlan
+    pvlan_mode: "{{ pvlan_mode }}"
+    admin_state: {{ interface['enabled'] | default(interface_defaults.enabled) | lower }}
+    enable_cdp: {{ interface['enable_cdp'] | default(interface_defaults.enable_cdp) | lower }}
+    description: {{ interface['description'] | default(interface_defaults.description) | to_json }}
+    mtu: {{ interface['mtu'] | default(interface_defaults.mtu) }}
+    speed: {{ interface['speed'] | default(interface_defaults.speed) }}
+    port_type_fast: {{ interface['spanning_tree_portfast'] | default(interface_defaults.spanning_tree_portfast) | lower }}
+    bpdu_guard: {{ interface['enable_bpdu_guard'] | default(interface_defaults.enable_bpdu_guard) | lower }}
+    duplex: {{ interface['duplex'] | default(interface_defaults.duplex) }}
+{% if interface['orphan_port'] | default(false) %}
+    orphan_port: {{ interface['orphan_port'] | default(interface_defaults.orphan_port) | lower }}
+{% endif %}
+    enable_pfc: {{ interface['enable_priority_flow_control'] | default(interface_defaults.enable_priority_flow_control) | lower }}
+    enable_qos: {{ interface['enable_qos'] | default(interface_defaults.enable_qos) | lower }}
+{% if interface['enable_qos'] | default(interface_defaults.enable_qos) %}
+    qos_policy: {{ interface['qos_policy'] | default("") | to_json }}
+{% endif %}
+{% if interface['queuing_policy'] is defined %}
+    queuing_policy: {{ interface['queuing_policy'] | default("") | to_json }}
+{% endif %}
+{# Trunk submodes carry native_vlan and allowed_vlans #}
+{% if pvlan_mode in ['trunk promiscuous', 'trunk secondary'] %}
+    native_vlan: "{{ interface['native_vlan'] | default(interface_defaults.native_vlan) }}"
+    allowed_vlans: "{{ convert_ranges(interface['trunk_allowed_vlans'], interface_defaults.trunk_allowed_vlans) | trim }}"
+{% endif %}
+{# host / trunk secondary carry pvlan_association (primary/secondary single VLANs) #}
+{% if pvlan_mode in ['host', 'trunk secondary'] and interface['pvlan_association'] is defined %}
+    pvlan_association:{{ ' []' if not interface['pvlan_association'] else '' }}
+{% for assoc in interface['pvlan_association'] %}
+      - primary_vlan: {{ assoc['primary_vlan'] }}
+        secondary_vlan: {{ assoc['secondary_vlan'] }}
+{% endfor %}
+{% endif %}
+{# promiscuous / trunk promiscuous carry pvlan_mapping (primary + secondary range string) #}
+{% if pvlan_mode in ['promiscuous', 'trunk promiscuous'] and interface['pvlan_mapping'] is defined %}
+    pvlan_mapping:{{ ' []' if not interface['pvlan_mapping'] else '' }}
+{% for mapping in interface['pvlan_mapping'] %}
+      - primary_vlan: {{ mapping['primary_vlan'] }}
+        secondary_vlans: "{{ convert_ranges(mapping['secondary_vlans'], '') | trim }}"
+{% endfor %}
+{% endif %}
+{% if nd_patch_enabled %}
+{# Data model defines ENABLE LLDP TRANSMIT/RECEIVE, while base collection defines DISABLE LLDP TRANSMIT/RECEIVE #}
+    disable_lldp_transmit: {{ translate(interface['enable_lldp_transmit'] | default(interface_defaults.enable_lldp_transmit), {true: 'false', false: 'true'}) }}
+    disable_lldp_receive: {{ translate(interface['enable_lldp_receive'] | default(interface_defaults.enable_lldp_receive), {true: 'false', false: 'true'}) }}
+{% endif %}
+    cmds: |2-
+      {{ interface['freeform_config'] | default('') | indent(6, false) }}
+{% endfor %}
