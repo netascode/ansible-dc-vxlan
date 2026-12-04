@@ -24,6 +24,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import re
+
 from ansible.errors import AnsibleActionFail
 from ansible.utils.display import Display
 from ansible.plugins.action import ActionBase
@@ -44,6 +46,7 @@ ARGUMENT_SPEC = dict(
     existing_links=dict(type='list', elements='dict', required=True),
     fabric_links=dict(type='list', elements='dict', required=True),
     switch_data_model=dict(type='list', elements='dict', required=True),
+    declared_links=dict(type='list', elements='dict', required=False, default=[]),
 )
 
 REMOVABLE_TEMPLATES = (
@@ -51,11 +54,18 @@ REMOVABLE_TEMPLATES = (
 )
 
 
+def normalize_interface(name):
+    """Lower-case interface name with the eth / e short forms expanded to ethernet."""
+    name = str(name).lower()
+    return re.sub(r'^e(?:th(?:ernet)?)?(?=\d)', 'ethernet', name)
+
+
 class ActionModule(ActionBase):
     """
     This class is used to compare the existing links with the links that you are
     looking to remove from the fabric. If the link is not required, it will be
-    added to links_to_be_removed list.
+    added to links_to_be_removed (full run) and links_removable_in_diff_run (diff run).
+    links_audit lists the controller links that are not in the data model but kept (in a full run only, for links without fabricName), with the reason.
     """
     def run(self, tmp=None, task_vars=None):
         results = super(ActionModule, self).run(tmp, task_vars)
@@ -74,7 +84,15 @@ class ActionModule(ActionBase):
         managed_link_keys = {
             link_endpoint_key(*fabric_link_endpoints(link)) for link in args['fabric_links']
         }
+        # Data model entries without a template (e.g. manual underlay allocation) are not rendered as links but still declare the link
+        for link in args['declared_links']:
+            src = name_ip_map.get(str(link.get('source_device')).lower(), link.get('source_device'))
+            dst = name_ip_map.get(str(link.get('dest_device')).lower(), link.get('dest_device'))
+            managed_link_keys.add(link_endpoint_key(
+                (src, normalize_interface(link.get('source_interface'))), (dst, normalize_interface(link.get('dest_interface')))))
         links_to_be_removed = []
+        links_removable_in_diff_run = []
+        links_audit = []
 
         for existing_link in args['existing_links']:
             if existing_link.get('templateName') not in REMOVABLE_TEMPLATES:
@@ -87,30 +105,46 @@ class ActionModule(ActionBase):
             if link_endpoint_key(*endpoints) in managed_link_keys:
                 continue
 
-            # The theory here is that links without a fabricName are links that are
-            # automatically created by the system and should not be removed.
-            #
-            # TODO: This is a guess and should be confirmed.
-            if existing_link.get('fabricName') is None:
-                continue
-
             (src_device, src_interface), (dst_device, dst_interface) = endpoints
+            audit = {'link': f"{src_device}:{src_interface} -> {dst_device}:{dst_interface}", 'template': existing_link['templateName']}
             unknown_devices = [device for device in (src_device, dst_device) if str(device).lower() not in known_devices]
+            sw1_fabric = (existing_link.get('sw1-info') or {}).get('fabric-name')
             if unknown_devices:
                 display.warning(
                     f"links_filter_and_remove: not removing link {src_device}:{src_interface} -> "
                     f"{dst_device}:{dst_interface}; device(s) {', '.join(map(str, unknown_devices))} "
                     f"not found in the switch data model"
                 )
+                links_audit.append(dict(audit, reason='kept: device not found in the switch data model'))
+                continue
+            if existing_link.get('port-channel-id') is not None:
+                links_audit.append(dict(audit, reason='kept: member of a port-channel'))
+                continue
+            if sw1_fabric != (existing_link.get('sw2-info') or {}).get('fabric-name'):
+                links_audit.append(dict(audit, reason='kept: link to another fabric'))
                 continue
 
-            links_to_be_removed.append({
-                'dst_fabric': existing_link['fabricName'],
+            dst_fabric = existing_link.get('fabricName') or sw1_fabric
+            if dst_fabric is None:
+                links_audit.append(dict(audit, reason='kept: fabric name unknown'))
+                continue
+
+            link_to_remove = {
+                'dst_fabric': dst_fabric,
                 'src_device': src_device,
                 'src_interface': src_interface,
                 'dst_device': dst_device,
                 'dst_interface': dst_interface,
-            })
+            }
+            links_removable_in_diff_run.append(link_to_remove)
+            # Links without a fabricName were not created by dcnm_links (adopted, converted or system links).
+            # A full run never removes them; a diff run does when they were removed from the data model.
+            if existing_link.get('fabricName') is None:
+                links_audit.append(dict(audit, reason='no fabricName: kept in a full run, removed in a diff run when it left the data model'))
+                continue
+            links_to_be_removed.append(link_to_remove)
 
         results['links_to_be_removed'] = links_to_be_removed
+        results['links_removable_in_diff_run'] = links_removable_in_diff_run
+        results['links_audit'] = links_audit
         return results

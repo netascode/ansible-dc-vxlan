@@ -157,6 +157,14 @@ class ResourceManager(PipelineRunnerBase):
     # Create-Specific Internal Methods
     # ══════════════════════════════════════════════════════════════════════════
 
+    def _set_module_data(self, resource_name, data):
+        """Store the data the next step must send, so that a skipped diff cannot fall back to the full list."""
+        resource_entry = self.resource_data.get(resource_name)
+        if isinstance(resource_entry, dict):
+            resource_entry['module_data'] = data
+        else:
+            self.resource_data[resource_name] = {'module_data': data}
+
     def _fabric_links_query_and_filter(self, resource_name, step):
         """
         Query NDFC for existing fabric links and filter via existing_links_check.
@@ -173,6 +181,7 @@ class ResourceManager(PipelineRunnerBase):
         # Step 1: Resolve the fabric_links data (respecting diff_run)
         data, _state = self._resolve_step_data(resource_name, step)
         if not data:
+            self._set_module_data(resource_name, [])
             return {'changed': False, 'msg': 'No fabric links data to filter'}
 
         # Step 2: Query existing links from NDFC
@@ -187,6 +196,7 @@ class ResourceManager(PipelineRunnerBase):
         existing_links = query_result.get('response', [])
         if not existing_links:
             # No existing links — all configured links are new/required
+            self._set_module_data(resource_name, data)
             return {'changed': False, 'msg': 'No existing links on controller'}
 
         # Step 3: Filter via existing_links_check action plugin

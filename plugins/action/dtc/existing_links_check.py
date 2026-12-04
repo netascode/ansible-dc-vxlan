@@ -74,6 +74,17 @@ class ActionModule(ActionBase):
         'peer2_cmds': 'PEER2_CONF',
     }
 
+    # Fields the data model cannot set, per template: the controller value is kept on a replaced update
+    CONTROLLER_OWNED = {
+        FABRIC_LINK_TEMPLATE_NUM: {
+            'enable_macsec': 'ENABLE_MACSEC',
+            'peer1_bfd_echo_disable': 'PEER1_BFD_ECHO_DISABLE',
+            'peer2_bfd_echo_disable': 'PEER2_BFD_ECHO_DISABLE',
+        },
+        FABRIC_LINK_TEMPLATE_UNNUM: {'enable_macsec': 'ENABLE_MACSEC'},
+        FABRIC_LINK_TEMPLATE_IPV6_LINK_LOCAL: {'enable_macsec': 'ENABLE_MACSEC'},
+    }
+
     # peer1_<suffix>/peer2_<suffix> profile keys that follow their endpoint when a link is reversed
     SWAP_SUFFIXES = ('description', 'cmds', 'ipv4_addr')
 
@@ -139,6 +150,14 @@ class ActionModule(ActionBase):
             index[key] = (existing_link, endpoints)
         return index
 
+    def _keep_controller_values(self, link, existing_link):
+        """Copy the controller values of fields the data model cannot set into the replacement profile,
+        so a replaced update keeps what was configured elsewhere (e.g. MACsec from the GUI). Absent values are ignored."""
+        nv = existing_link.get('nvPairs') or {}
+        for pkey, nv_key in self.CONTROLLER_OWNED.get(link['template'], {}).items():
+            if nv.get(nv_key) is not None:
+                link['profile'][pkey] = nv[nv_key]
+
     def _align_direction(self, link, sw1_endpoint):
         """Swap src/dst and peer-specific profile fields when the controller lists the link reversed."""
         src = (str(link.get('src_device')).lower(), str(link.get('src_interface')).lower())
@@ -178,7 +197,6 @@ class ActionModule(ActionBase):
                 profile['peer1_ipv4_addr'] = nv['PEER1_IP']
             if 'PEER2_IP' in nv:
                 profile['peer2_ipv4_addr'] = nv['PEER2_IP']
-            profile['enable_macsec'] = nv.get('ENABLE_MACSEC') or 'false'
             label = 'num_link, enriched'
         elif template == FABRIC_LINK_TEMPLATE_UNNUM:
             link['template'] = FABRIC_LINK_TEMPLATE_UNNUM
@@ -195,6 +213,7 @@ class ActionModule(ActionBase):
             )
             return False
 
+        self._keep_controller_values(link, existing_link)
         if self._link_profile_changed(link, existing_link):
             display.vvv(f"existing_links_check: → REQUIRED ({label}, profile changed)")
             return True
