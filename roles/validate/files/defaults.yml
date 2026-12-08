@@ -51,17 +51,13 @@ factory_defaults:
         enable_l3_vni_no_vlan: false
         vrf_vtep_loopback:
           ipv4:
-            auto_provision: false
             pool: 10.5.0.0/22
           ipv6:
-            auto_provision: false
             pool: fd00::a05:0/112
         vrf_vtep_unique_loopback:
           ipv4:
-            auto_provision: false
             pool: 10.6.0.0/22
           ipv6:
-            auto_provision: false
             pool: fd00::a06:0/112
         vpc:
           peer_link_vlan: 3600
@@ -113,17 +109,13 @@ factory_defaults:
         enable_l3_vni_no_vlan: false
         vrf_vtep_loopback:
           ipv4:
-            auto_provision: false
             pool: 10.5.0.0/22
           ipv6:
-            auto_provision: false
             pool: fd00::a05:0/112
         vrf_vtep_unique_loopback:
           ipv4:
-            auto_provision: false
             pool: 10.6.0.0/22
           ipv6:
-            auto_provision: false
             pool: fd00::a06:0/112
         vpc:
           peer_link_vlan: 3600
