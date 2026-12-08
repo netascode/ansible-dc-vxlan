@@ -241,8 +241,6 @@ def ndfc_get_switch_policy_using_desc(self, task_vars, tmp, switch_serial_number
     policy_match = [
         item for item in policy_response.get("DATA", [])
         if item.get("description", None) and item.get("description", None).startswith(prefix) and item["source"] == ""
-        # skip policies already marked for deletion (pending until the switch is deployed)
-        and not item.get("deleted", False)
     ]
 
     return policy_match

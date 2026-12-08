@@ -244,12 +244,6 @@ create_resources:
       change_flag_guard: changes_detected_fabric_links
       tag: cr_manage_links
 
-    - resource_name: policy_group
-      module: _policy_groups
-      state: migrate
-      change_flag_guard: changes_detected_policy_group
-      tag: cr_manage_policy
-
     - resource_name: policy
       module: _policy_remote_diff
       state: null
@@ -422,12 +416,6 @@ create_resources:
       change_flag_guard: changes_detected_networks
       tag: cr_manage_networks
 
-    - resource_name: policy_group
-      module: _policy_groups
-      state: migrate
-      change_flag_guard: changes_detected_policy_group
-      tag: cr_manage_policy
-
     - resource_name: policy
       module: _policy_remote_diff
       state: null
@@ -513,12 +501,6 @@ create_resources:
       deploy: null
       change_flag_guard: changes_detected_interfaces
       tag: cr_manage_interfaces
-
-    - resource_name: policy_group
-      module: _policy_groups
-      state: migrate
-      change_flag_guard: changes_detected_policy_group
-      tag: cr_manage_policy
 
     - resource_name: policy
       module: _policy_remote_diff
@@ -637,12 +619,6 @@ create_resources:
       deploy: null
       change_flag_guard: changes_detected_interfaces
       tag: cr_manage_interfaces
-
-    - resource_name: policy_group
-      module: _policy_groups
-      state: migrate
-      change_flag_guard: changes_detected_policy_group
-      tag: cr_manage_policy
 
     - resource_name: policy
       module: _policy_remote_diff

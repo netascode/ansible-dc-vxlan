@@ -19,55 +19,43 @@
 #
 # SPDX-License-Identifier: MIT
 
-from ansible.utils.display import Display
+from __future__ import absolute_import, division, print_function
 
-display = Display()
+__metaclass__ = type
 
 POLICY_GROUP_FABRIC_TYPES = ('VXLAN_EVPN', 'eBGP_VXLAN', 'External', 'ISN')
 
 
-def to_policy_group_mode(value):
-    """Return True/False for a policy_group_mode value, or None if invalid.
-
-    Accepts YAML booleans and the strings 'true'/'false' (e.g. from --extra-vars).
-    """
-    if isinstance(value, bool):
-        return value
-    if value is None:
-        return False
-    text = str(value).strip().lower()
-    if text in ('true', 'yes', '1'):
-        return True
-    if text in ('false', 'no', '0', ''):
-        return False
-    return None
-
-
 class PreparePlugin:
     """
-    Build ND policy groups from vxlan.policy when policy_group_mode is true.
+    Build ND policy groups for policies marked with ``managed_as: group``
+    under ``vxlan.policy.policies``.
 
-    The selector lives in group_vars (policy_group_mode: true | false), not in
-    the data model. With policy_group_mode: true each NAC policy becomes one ND policy group
-    attached to every switch that receives it through any NAC group:
+    Each policy chooses its own deployment method:
+      - ``managed_as: group`` -> one ND policy group (``nac_<policy>``)
+        attached to every switch that receives the policy through any NAC
+        assignment group, stored in ``vxlan.policy.policy_groups_nd``:
 
-        vxlan.policy.policy_groups_nd = [
-            {'name': 'F1-banner', 'description': 'nac_F1-banner',
-             'priority': 100, 'switch_serials': ['SER1', 'SER2']}, ...]
+            vxlan.policy.policy_groups_nd = [
+                {'name': 'login-banner', 'description': 'nac_login-banner',
+                 'priority': 500, 'switch_serials': ['SER1', 'SER2']}, ...]
 
-    It runs before prep_108 (VRF-Lite) and prep_109 (route-control), so only
-    user-authored policies become groups. After building the groups it clears
-    vxlan.policy.switches, so the per-switch pipeline (ndfc_policy.j2,
-    dcnm_policy, _unmanaged_policy) only sees the policies that prep_108/109
-    add afterwards. Consequences, both by design:
-      - VRF-Lite / route-control policies stay per-switch in both modes.
-      - On a false -> true switch, the per-switch copies of user policies are
-        no longer in the model, so the remove role (_unmanaged_policy, only
-        with policy_delete_mode: true) deletes them.
+      - ``managed_as: individual`` (default) -> stays on the per-switch path
+        (``ndfc_policy.j2``, ``dcnm_policy``, ``_unmanaged_policy``).
 
-    The result lands in model_extended, so the existing change detection
-    covers it, including a mode switch (both rendered files change).
-    With false (default) nothing is changed.
+    An assignment group under ``vxlan.policy.groups`` may contain a mix of
+    both kinds. Grouped policies are removed from ``vxlan.policy.groups``
+    (and any group or switch left without per-switch policies is dropped from
+    ``vxlan.policy.groups`` / ``vxlan.policy.switches``) in ``model_extended``
+    so the per-switch pipeline and ``_unmanaged_policy`` only see per-switch
+    policies.
+
+    Runs before ``prep_108_vrf_lites`` and ``prep_109_route_control``, so
+    NaC-generated VRF-Lite and route-control policies always stay per-switch.
+
+    If a grouped policy reaches the same switch through multiple groups, that
+    switch is included once. Conflicting priorities for the same grouped
+    policy fail the prepare step (runs in the validate role).
     """
 
     def __init__(self, **kwargs):
@@ -76,51 +64,76 @@ class PreparePlugin:
 
     def prepare(self):
         results = self.kwargs['results']
-        mode = to_policy_group_mode(self._raw_policy_group_mode())
-
-        if mode is None:
-            return self._fail(f"policy_group_mode '{self._raw_policy_group_mode()}' is invalid; allowed values: true, false.")
-        if not mode:
-            return results
-
         data_model = results['model_extended']
         vxlan = data_model.get('vxlan') or {}
         policy = vxlan.get('policy') or {}
-        if not policy.get('switches'):
+        policies = policy.get('policies') or []
+        if not policies:
             return results
 
-        fabric_type = (vxlan.get('fabric') or {}).get('type')
+        default_managed_as = self._default_managed_as()
+        grouped_policy_names = {
+            item['name']
+            for item in policies
+            if item.get('name') and item.get('managed_as', default_managed_as) == 'group'
+        }
+        if not grouped_policy_names:
+            return results
+
+        fabric_type = (vxlan.get('fabric') or {}).get('type') or (vxlan.get('global') or {}).get('fabric_type')
         if fabric_type not in POLICY_GROUP_FABRIC_TYPES:
             return self._fail(
-                f"policy_group_mode: true is not supported for fabric type {fabric_type}; "
+                f"vxlan.policy.policies with managed_as: group is not supported for fabric type {fabric_type}; "
                 f"supported: {', '.join(POLICY_GROUP_FABRIC_TYPES)}."
             )
 
         serial_by_switch = self._serials_by_switch(vxlan)
-        groups_by_name = {group['name']: group for group in policy.get('groups') or []}
+        groups_by_name = {group['name']: group for group in policy.get('groups') or [] if group.get('name')}
         default_priority = self._default_priority()
 
         nd_groups = {}
         errors = []
-        for switch in policy['switches']:
-            serial = serial_by_switch.get(switch['name'])
-            if not serial:
-                errors.append(f"Switch {switch['name']} in vxlan.policy.switches has no serial_number in this fabric's topology.")
-                continue
+        missing_serials = set()
+
+        for switch in policy.get('switches') or []:
+            sw_name = switch['name']
             for group_name in switch.get('groups') or []:
                 group = groups_by_name.get(group_name)
                 if group is None:
                     continue  # reported by rule 501
                 for group_policy in group.get('policies') or []:
-                    priority = group_policy.get('priority', group.get('priority', default_priority))
-                    entry = nd_groups.setdefault(group_policy['name'], {
-                        'name': group_policy['name'],
-                        'description': 'nac_' + '_'.join(group_policy['name'].split()),
-                        'priorities': set(),
+                    policy_name = group_policy['name']
+                    if policy_name not in grouped_policy_names:
+                        continue
+                    serial = serial_by_switch.get(sw_name)
+                    if not serial:
+                        if sw_name not in missing_serials:
+                            missing_serials.add(sw_name)
+                            errors.append(
+                                f"Switch {sw_name} in vxlan.policy.switches has no serial_number in this fabric's topology."
+                            )
+                        continue
+                    priority = int(group_policy.get('priority', group.get('priority', default_priority)))
+                    entry = nd_groups.setdefault(policy_name, {
+                        'name': policy_name,
+                        'description': 'nac_' + '_'.join(policy_name.split()),
+                        'priorities': {},
                         'switch_serials': set(),
                     })
-                    entry['priorities'].add(priority)
+                    entry['priorities'].setdefault(priority, set()).add(group_name)
                     entry['switch_serials'].add(serial)
+
+        for name in sorted(nd_groups):
+            prio_map = nd_groups[name]['priorities']
+            if len(prio_map) > 1:
+                details = '; '.join(
+                    f"{prio} ({', '.join(sorted(groups))})"
+                    for prio, groups in sorted(prio_map.items())
+                )
+                errors.append(
+                    f"Policy '{name}' has managed_as: group and conflicting priorities: {details}. "
+                    "An ND policy group supports only one priority; align the priorities or set managed_as: individual."
+                )
 
         if errors:
             return self._fail(' '.join(errors))
@@ -128,27 +141,48 @@ class PreparePlugin:
         policy_groups_nd = []
         for name in sorted(nd_groups):
             entry = nd_groups[name]
-            priorities = sorted(entry.pop('priorities'), key=int)
-            # Deterministic: independent of the order of vxlan.policy.switches.
-            entry['priority'] = priorities[0]
-            if len(priorities) > 1:
-                display.warning(
-                    f"Policy {name} is used with different priorities {priorities} with policy_group_mode: true; "
-                    f"an ND policy group has one priority, using the lowest value {entry['priority']}."
-                )
+            priority = next(iter(entry.pop('priorities')))
+            entry['priority'] = priority
             entry['switch_serials'] = sorted(entry['switch_serials'])
             policy_groups_nd.append(entry)
 
-        policy['policy_groups_nd'] = policy_groups_nd
-        # Group-managed policies leave the per-switch path (see class docstring).
-        policy['switches'] = []
+        if policy_groups_nd:
+            policy['policy_groups_nd'] = policy_groups_nd
+
+        # Strip grouped policies from the per-switch structures so ndfc_policy.j2,
+        # dcnm_policy and _unmanaged_policy only manage per-switch policies.
+        filtered_groups = []
+        remaining_group_names = set()
+        for group in policy.get('groups') or []:
+            remaining_policies = [
+                gp for gp in (group.get('policies') or [])
+                if gp.get('name') not in grouped_policy_names
+            ]
+            if remaining_policies:
+                updated_group = dict(group)
+                updated_group['policies'] = remaining_policies
+                filtered_groups.append(updated_group)
+                remaining_group_names.add(group['name'])
+
+        filtered_switches = []
+        for switch in policy.get('switches') or []:
+            remaining_groups = [
+                g_name for g_name in (switch.get('groups') or [])
+                if g_name in remaining_group_names
+            ]
+            if remaining_groups:
+                updated_switch = dict(switch)
+                updated_switch['groups'] = remaining_groups
+                filtered_switches.append(updated_switch)
+
+        policy['groups'] = filtered_groups
+        policy['switches'] = filtered_switches
         results['model_extended'] = data_model
         return results
 
-    def _raw_policy_group_mode(self):
-        hostvars = self.kwargs.get('hostvars') or {}
-        host_vars = hostvars.get(self.kwargs.get('host_name'), {}) or {}
-        return host_vars.get('policy_group_mode', False)
+    def _default_managed_as(self):
+        defaults = self.kwargs.get('default_values') or {}
+        return ((defaults.get('vxlan') or {}).get('policy') or {}).get('managed_as', 'individual')
 
     def _default_priority(self):
         defaults = self.kwargs.get('default_values') or {}

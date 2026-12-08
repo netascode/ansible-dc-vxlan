@@ -9,7 +9,6 @@ __metaclass__ = type
 import pytest
 
 from ansible_collections.cisco.nac_dc_vxlan.plugins.action.dtc.policy_groups import (
-    PER_SWITCH_POLICY_PATH,
     ActionModule,
     PolicyGroupError,
 )
@@ -33,10 +32,9 @@ def have(policy_id="PG-1", **kwargs):
 class FakeND:
     """Records calls; answers GETs; raises for (method, path) listed in errors."""
 
-    def __init__(self, groups=None, per_switch=None, errors=None):
+    def __init__(self, groups=None, errors=None):
         self.calls = []
         self.groups = groups or {}
-        self.per_switch = per_switch or {}
         self.errors = dict(errors or {})
 
     def __call__(self, method, path, body=None):
@@ -44,14 +42,10 @@ class FakeND:
         error = self.errors.pop((method, path), None)
         if error:
             raise PolicyGroupError(f"{method} {path} failed: {error}")
-        if method == "GET" and path.startswith(PER_SWITCH_POLICY_PATH):
-            return self.per_switch.get(path.rsplit("/", 1)[1], [])
         if method == "GET" and "/policyGroups/" in path:
             return self.groups[path.rsplit("/", 1)[1]]
         if method == "POST" and path.endswith("/policyGroups"):
             return {"policyGroups": [{"status": "success"} for _ in body["policyGroups"]]}
-        if method == "POST" and path.endswith("/switchActions/deploy"):
-            return {"switchIds": [{"switchId": s, "status": "success"} for s in body["switchIds"]]}
         return {}
 
     def methods(self):
@@ -66,7 +60,7 @@ def plugin(fake):
 
 
 def results():
-    return {"changed": False, "created": [], "updated": [], "deleted": [], "deployed_switches": []}
+    return {"changed": False, "created": [], "updated": [], "deleted": []}
 
 
 @pytest.mark.parametrize("version, ok", [("4.3.1", True), ("4.2.1e", True), ("12.2.2", True), ("3.2.1", False), ("", False)])
@@ -87,41 +81,44 @@ def test_merge_noop_is_idempotent():
     assert fake.calls == [] and res["changed"] is False
 
 
-def test_merge_create_checks_per_switch_copies_without_delete_mode():
-    fake = FakeND(per_switch={"S1": [{"description": "nac_banner", "policyId": "POLICY-1", "source": ""}]})
-    with pytest.raises(PolicyGroupError, match="nac_banner on S1"):
-        plugin(fake)._merge([want()], {}, results())
-    assert ("POST", "/policyGroups") not in fake.methods()
-
-
-def test_merge_create_ignores_group_attachments_and_deleted_copies():
-    fake = FakeND(per_switch={"S1": [
-        {"description": "nac_banner", "policyId": "POLICY-GROUP-1~S1", "source": ""},
-        {"description": "nac_banner", "policyId": "POLICY-2", "source": "", "deleted": True},
-    ]})
+def test_merge_create_is_one_post():
+    fake = FakeND()
     res = results()
     plugin(fake)._merge([want()], {}, res)
-    assert res["created"] == ["nac_banner"] and res["changed"]
-
-
-def test_merge_create_with_delete_mode_skips_check():
-    fake = FakeND()
-    plugin(fake)._merge([want()], {}, results(), delete_allowed=True)
     assert fake.methods() == [("POST", "/policyGroups")]
+    assert res["created"] == ["nac_banner"] and res["changed"] is True
 
 
-def test_merge_intent_and_membership_are_separate_puts_with_deploy_between():
-    current = have(switches=("S1",), conf="new\n")
+def test_merge_settings_only_is_one_put_keeping_switches():
+    fake = FakeND()
+    res = results()
+    plugin(fake)._merge([want(conf="new\n")], {"nac_banner": have()}, res)
+    assert fake.methods() == [("PUT", "/policyGroups/PG-1")]
+    assert fake.calls[0][2]["switchIds"] == ["S1", "S2"]
+    assert fake.calls[0][2]["templateInputs"] == {"BANNER": "new\n"}
+    assert res["updated"] == ["nac_banner"] and res["changed"] is True
+
+
+def test_merge_membership_only_is_one_put_keeping_settings():
+    current = have(switches=("S1",))
     fake = FakeND(groups={"PG-1": current})
     res = results()
+    plugin(fake)._merge([want()], {"nac_banner": have(switches=("S1",))}, res)
+    assert fake.methods() == [("GET", "/policyGroups/PG-1"), ("PUT", "/policyGroups/PG-1")]
+    assert fake.calls[1][2]["switchIds"] == ["S1", "S2"]
+    assert res["updated"] == ["nac_banner"]
+
+
+def test_merge_settings_and_membership_recreates_group_without_deploy():
+    """ND rejects both in one PUT; recreate with the full desired state, never deploy."""
+    fake = FakeND()
+    res = results()
     plugin(fake)._merge([want(conf="new\n")], {"nac_banner": have(switches=("S1",))}, res)
-    assert fake.methods() == [
-        ("PUT", "/policyGroups/PG-1"), ("POST", "/switchActions/deploy"),
-        ("GET", "/policyGroups/PG-1"), ("PUT", "/policyGroups/PG-1"),
-    ]
-    assert fake.calls[0][2]["switchIds"] == ["S1"]
-    assert fake.calls[3][2]["switchIds"] == ["S1", "S2"]
-    assert res["updated"] == ["nac_banner"] and res["deployed_switches"] == ["S1"]
+    assert fake.methods() == [("DELETE", "/policyGroups/PG-1"), ("POST", "/policyGroups")]
+    created = fake.calls[1][2]["policyGroups"][0]
+    assert created["switchIds"] == ["S1", "S2"] and created["templateInputs"] == {"BANNER": "new\n"}
+    assert res["updated"] == ["nac_banner"] and res["changed"] is True
+    assert not any("deploy" in path for _, path, _ in fake.calls)
 
 
 def test_merge_recreates_group_when_nd_blocks_update():
@@ -143,15 +140,3 @@ def test_delete_stale_only_removes_unwanted():
     res = results()
     plugin(fake)._delete_stale([want()], {"nac_banner": have(), "nac_old": have("PG-9", name="nac_old")}, res)
     assert fake.methods() == [("DELETE", "/policyGroups/PG-9")] and res["deleted"] == ["nac_old"]
-
-
-def test_migrate_fails_without_delete_mode_and_deletes_with_it():
-    existing = {"nac_banner": have()}
-    with pytest.raises(PolicyGroupError, match="policy_delete_mode"):
-        plugin(FakeND())._migrate_to_per_switch([], existing, False, results())
-    fake = FakeND()
-    res = results()
-    plugin(fake)._migrate_to_per_switch([], existing, True, res)
-    assert res["deleted"] == ["nac_banner"]
-    plugin(fake)._migrate_to_per_switch([want()], existing, False, results())  # mode true: no-op
-    assert len(fake.calls) == 1

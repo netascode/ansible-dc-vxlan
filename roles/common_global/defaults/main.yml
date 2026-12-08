@@ -33,11 +33,6 @@
 force_run_all: false
 stage_remove: false
 
-# Policy push mode for vxlan.policy:
-#   false - one per-switch policy per switch (default, existing behaviour)
-#   true  - one ND policy group per NAC policy, attached to all its switches (ND 4.2+)
-policy_group_mode: false
-
 # Parameters to enable/disable remove role tasks
 edge_connections_delete_mode: false
 interface_delete_mode: false

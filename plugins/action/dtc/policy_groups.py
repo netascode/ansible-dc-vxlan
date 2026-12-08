@@ -35,7 +35,6 @@ display = Display()
 NAC_PREFIX = "nac_"
 MIN_ND_VERSION = (4, 2)
 PAGE_SIZE = 500
-PER_SWITCH_POLICY_PATH = "/appcenter/cisco/ndfc/api/v1/lan-fabric/rest/control/policies/switches"
 # ND messages when a group update is blocked by undeployed earlier changes of the group.
 PENDING_CHANGE_ERRORS = (
     "Mark deleted configuration detected",
@@ -45,33 +44,35 @@ PENDING_CHANGE_ERRORS = (
 
 class ActionModule(ActionBase):
     """
-    Manage ND policy groups (policy_group_mode: true) via the ND Manage API.
+    Manage ND policy groups (policies with ``managed_as: group``) via the ND Manage API.
 
-    One ND policy group per NAC policy, identified by description nac_<policy>.
+    One ND policy group per grouped NAC policy, identified by description ``nac_<policy>``.
+    This plugin only stages changes in ND; switches are deployed by the ``dtc.deploy`` role.
 
     Args:
         fabric (str): fabric name.
-        config (list): desired groups rendered by ndfc_policy_group.j2.
+        config (list): desired groups rendered by ``ndfc_policy_group.j2``.
         nd_version (str): ND version, e.g. "4.3.1"; groups need ND >= 4.2.
-        state (str): "merged" (create/update, never delete; before creating a group without
-            delete_allowed, fails if per-switch nac_* copies of the policy still exist),
-            "deleted" (delete nac_* groups that are not in config), or
-            "migrate" (create role, before the per-switch push): only acts
-            when config is empty (policy_group_mode: false) and nac_* groups
-            are still on ND; deletes them if delete_allowed, else fails.
-        delete_allowed (bool): policy_delete_mode from group_vars.
+        state (str):
+            - ``merged`` (create role, after per-switch push): create/update groups, never
+              delete or deploy. Settings and switch membership are updated with separate PUTs;
+              when both change, the group is deleted and recreated with the full desired state
+              (ND rejects both in one PUT and a membership PUT after an undeployed settings PUT).
+            - ``deleted`` (remove role): delete ``nac_*`` groups not in ``config``.
+
+    Switching a policy between ``managed_as: group`` and ``individual`` needs no extra state: the
+    remove role (``policy_delete_mode: true``) deletes the copy of the previous method, the
+    per-switch copy via ``_unmanaged_policy`` and the group via ``state: deleted``.
 
     ND rules (lab, ND 4.3.1):
-      - PUT cannot change switchIds together with templateInputs/priority, so
-        intent and membership are updated in separate PUTs.
-      - A membership PUT is rejected while earlier group changes are pending,
-        so switches are deployed between an intent and a membership update.
-      - switchIds cannot be empty; a group without switches is deleted instead.
+      - PUT cannot change ``switchIds`` together with ``templateInputs``/``priority``.
+      - Any PUT is rejected while earlier changes of the group are pending deployment.
+      - ``switchIds`` cannot be empty; a group without switches is deleted instead.
     """
 
     def run(self, tmp=None, task_vars=None):
         results = super(ActionModule, self).run(tmp, task_vars)
-        results.update(changed=False, created=[], updated=[], deleted=[], deployed_switches=[])
+        results.update(changed=False, created=[], updated=[], deleted=[])
         self._tmp = tmp
         self._task_vars = task_vars
 
@@ -79,28 +80,26 @@ class ActionModule(ActionBase):
         desired = self._task.args.get("config") or []
         state = self._task.args.get("state", "merged")
         nd_version = str(self._task.args.get("nd_version") or "")
-        delete_allowed = bool(self._task.args.get("delete_allowed", False))
 
         if not self._version_supported(nd_version):
-            if state in ("deleted", "migrate") and not desired:
+            if state == "deleted" and not desired:
                 # Nothing can exist on a controller without policy groups.
-                results["msg"] = f"ND '{nd_version or 'unknown'}' has no policy groups; nothing to remove."
+                results["msg"] = f"ND '{nd_version or 'unknown'}' has no policy groups; nothing to manage."
                 return results
             results["failed"] = True
             results["msg"] = (
-                f"policy_group_mode: true requires Nexus Dashboard 4.2 or later; detected '{nd_version or 'unknown'}'."
+                f"vxlan.policy.policies with managed_as: group requires Nexus Dashboard 4.2 or later; "
+                f"detected '{nd_version or 'unknown'}'."
             )
             return results
 
         self._base = f"/api/v1/manage/fabrics/{quote(fabric, safe='')}"
         try:
             existing = self._query_nac_groups()
-            if state == "migrate":
-                self._migrate_to_per_switch(desired, existing, delete_allowed, results)
-            elif state == "deleted":
+            if state == "deleted":
                 self._delete_stale(desired, existing, results)
             else:
-                self._merge(desired, existing, results, delete_allowed)
+                self._merge(desired, existing, results)
         except PolicyGroupError as error:
             results["failed"] = True
             results["msg"] = str(error)
@@ -111,70 +110,47 @@ class ActionModule(ActionBase):
     # Desired-state logic
     # ------------------------------------------------------------------ #
 
-    def _merge(self, desired, existing, results, delete_allowed=False):
+    def _merge(self, desired, existing, results):
+        """Stage create/update operations in ND without deploying any switches."""
         to_create = []
-        membership_updates = []
-        deploy_first = set()
+        to_recreate = []
+        updates = []
 
         for want in desired:
             have = existing.get(want["description"])
             if have is None:
                 to_create.append(want)
                 continue
-
-            want_switches = sorted(want["switchIds"])
-            have_switches = sorted(have.get("switchIds") or [])
-
-            if not self._intent_matches(want, have):
-                # Intent PUT keeps the current switch list (ND rejects both in one PUT).
-                if not self._put_or_recreate(have, dict(self._intent(want), switchIds=have_switches), want):
-                    results["updated"].append(want["description"])
-                    continue  # recreated with the full desired state
-                results["updated"].append(want["description"])
-                if want_switches != have_switches:
-                    deploy_first.update(have_switches)
-
-            if want_switches != have_switches:
-                membership_updates.append((have, want))
-
-        if to_create and not delete_allowed:
-            self._check_no_per_switch_copies(to_create)
+            intent_changed = not self._intent_matches(want, have)
+            membership_changed = sorted(want["switchIds"]) != sorted(have.get("switchIds") or [])
+            if intent_changed and membership_changed:
+                to_recreate.append((have, want))
+            elif intent_changed:
+                updates.append((have, dict(self._intent(want), switchIds=sorted(have.get("switchIds") or [])), want))
+            elif membership_changed:
+                current = self._get_group(have["policyId"])
+                updates.append((have, dict(self._intent(current), switchIds=sorted(want["switchIds"])), want))
 
         if to_create:
             self._create(to_create)
             results["created"].extend(item["description"] for item in to_create)
 
-        if membership_updates and deploy_first:
-            try:
-                self._deploy(sorted(deploy_first))
-                results["deployed_switches"].extend(sorted(deploy_first))
-            except PolicyGroupError as error:
-                # Not fatal: the membership update falls back to recreating the group if ND
-                # still blocks it (e.g. pre-provisioned switches cannot be deployed).
-                display.warning(f"Deploy before policy group membership change failed: {error}")
+        for have, body, want in updates:
+            self._put_or_recreate(have, body, want)
+            results["updated"].append(want["description"])
 
-        for have, want in membership_updates:
-            # Membership PUT re-sends the current intent unchanged.
-            current = self._get_group(have["policyId"])
-            self._put_or_recreate(have, dict(self._intent(current), switchIds=sorted(want["switchIds"])), want)
-            if have["description"] not in results["updated"]:
-                results["updated"].append(have["description"])
+        for have, want in to_recreate:
+            self._recreate(have, want)
+            results["updated"].append(want["description"])
 
         results["changed"] = bool(results["created"] or results["updated"])
 
     def _put_or_recreate(self, have, body, want):
-        """PUT a group update; recreate the group if ND blocks it because of undeployed changes.
-
-        ND rejects any further change of a policy group while an earlier change of that
-        group is not deployed. When the switches cannot be deployed (pre-provisioned
-        switches, deploy fails with "Device connectivity failure") the pending state never
-        clears, so the group is deleted and created again with the full desired state.
-
-        Returns True if the PUT was applied, False if the group was recreated.
-        """
+        """PUT a group update; recreate the group if ND blocks it because of undeployed changes
+        (e.g. pre-provisioned switches that cannot be deployed)."""
         try:
             self._put(have["policyId"], body)
-            return True
+            return
         except PolicyGroupError as error:
             if not any(marker in str(error) for marker in PENDING_CHANGE_ERRORS):
                 raise
@@ -182,53 +158,12 @@ class ActionModule(ActionBase):
             f"ND policy group {have['description']} has undeployed changes that block an update; "
             "recreating it with the desired configuration."
         )
+        self._recreate(have, want)
+
+    def _recreate(self, have, want):
+        """Delete the group and create it again with the full desired state (settings + switches)."""
         self._request("DELETE", f"{self._base}/policyGroups/{quote(have['policyId'], safe='')}")
         self._create([want])
-        return False
-
-    def _check_no_per_switch_copies(self, to_create):
-        """false -> true: refuse to create a group while per-switch copies of the policy exist.
-
-        The remove role deletes the per-switch copies only with policy_delete_mode: true.
-        Without it they would stay next to the group and push the same config twice.
-        Only runs when groups are about to be created (one GET per affected switch).
-        """
-        wanted = {item["description"] for item in to_create}
-        serials = sorted({serial for item in to_create for serial in item["switchIds"]})
-        leftovers = set()
-        for serial in serials:
-            data = self._request("GET", f"{PER_SWITCH_POLICY_PATH}/{quote(serial, safe='')}") or []
-            for policy in data if isinstance(data, list) else []:
-                if (
-                    policy.get("description") in wanted
-                    and not str(policy.get("policyId", "")).startswith("POLICY-GROUP-")
-                    and not policy.get("deleted", False)
-                    and not policy.get("source")
-                ):
-                    leftovers.add(f"{policy['description']} on {serial}")
-        if leftovers:
-            raise PolicyGroupError(
-                "policy_group_mode is true but per-switch policies created by NAC still exist: "
-                f"{', '.join(sorted(leftovers))}. Set policy_delete_mode: true to let NAC remove them "
-                "(migration from policy_group_mode: false), or delete them in Nexus Dashboard, then re-run."
-            )
-
-    def _migrate_to_per_switch(self, desired, existing, delete_allowed, results):
-        """true -> false: remove leftover nac_* groups before the per-switch push.
-
-        dcnm_policy matches policies by description and also sees group
-        attachments (POLICY-GROUP-<id>~<serial>) with the same nac_<policy>
-        description, so the per-switch push must not run while they exist.
-        """
-        if desired or not existing:
-            return
-        if not delete_allowed:
-            raise PolicyGroupError(
-                "policy_group_mode is false but ND policy groups created by NAC still exist: "
-                f"{', '.join(sorted(existing))}. Set policy_delete_mode: true to let NAC remove them "
-                "(migration from policy_group_mode: true), or delete them in Nexus Dashboard, then re-run."
-            )
-        self._delete_stale(desired, existing, results)
 
     def _delete_stale(self, desired, existing, results):
         wanted = {item["description"] for item in desired}
@@ -312,16 +247,6 @@ class ActionModule(ActionBase):
 
     def _put(self, policy_id, body):
         self._request("PUT", f"{self._base}/policyGroups/{quote(policy_id, safe='')}", body)
-
-    def _deploy(self, switch_ids):
-        data = self._request("POST", f"{self._base}/switchActions/deploy", {"switchIds": switch_ids}) or {}
-        failures = [
-            f"{item.get('switchName') or item.get('switchId')}: {item.get('message')}"
-            for item in data.get("switchIds") or []
-            if (item.get("status") or "").lower() not in ("success", "notexecuted")
-        ]
-        if failures:
-            raise PolicyGroupError("ND switch deploy failed: " + "; ".join(failures))
 
     def _request(self, method, path, body=None):
         """Single transport point: ND REST over the task's httpapi connection."""
