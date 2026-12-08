@@ -1,4 +1,4 @@
-=============================================================
+ =============================================================
 Cisco Ansible NetworkAsCode DC VXLAN Collection Release Notes
 =============================================================
 
@@ -7,6 +7,25 @@ All notable changes to this project will be documented in this file.
 This project adheres to `Semantic Versioning <http://semver.org/>`_.
 
 .. contents:: ``Release Versions``
+
+`0.10.0`_
+=====================
+
+**Release Date:** ``2026-12-10``
+
+Added
+-----
+
+* Added PVLAN network support
+* Added new interface properties
+* Added validation rules for DHCP relay on SVIs
+* Refactored policy engine to use yamale schema for JSON-encoded representation
+
+Fixed
+-----
+
+* https://github.com/netascode/ansible-dc-vxlan/pull/911
+* https://github.com/netascode/ansible-dc-vxlan/pull/936
 
 `0.9.1`_
 =====================
@@ -658,6 +677,7 @@ The following roles have been added to the collection:
 
 This version of the collection includes support for an IPv4 Underlay only.  Support for IPv6 Underlay will be available in the next release.
 
+.. _0.10.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.9.1...0.10.0
 .. _0.9.1: https://github.com/netascode/ansible-dc-vxlan/compare/0.9.0...0.9.1
 .. _0.9.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.8.1...0.9.0
 .. _0.8.1: https://github.com/netascode/ansible-dc-vxlan/compare/0.8.0...0.8.1
