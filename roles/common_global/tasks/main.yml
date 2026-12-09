@@ -31,13 +31,13 @@
   ansible.builtin.set_fact:
     nac_dc_vxlan_common_files_dir: >-
       {{
-        (nac_dc_vxlan_files_path ~ '/common')
+        ((nac_dc_vxlan_files_path | trim) ~ '/common')
         if (nac_dc_vxlan_files_path | default('', true) | trim | length > 0)
         else ((role_path | dirname | dirname) ~ '/roles/dtc/common/files')
       }}
     nac_dc_vxlan_validate_files_dir: >-
       {{
-        (nac_dc_vxlan_files_path ~ '/validate')
+        ((nac_dc_vxlan_files_path | trim) ~ '/validate')
         if (nac_dc_vxlan_files_path | default('', true) | trim | length > 0)
         else ((role_path | dirname | dirname) ~ '/roles/validate/files')
       }}
