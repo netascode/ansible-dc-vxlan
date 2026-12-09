@@ -97,6 +97,13 @@ def parse_smu_versions(response):
     response = response or {}
     resp_dict = response.get("response") or {}
     msg_dict = response.get("msg") or {}
+    if not isinstance(msg_dict, dict):
+        # Transport failure: the module returns the original error as a string
+        raise ValueError(
+            "Failed to get firmware versions from /api/v1/infra/systemSoftware/firmwares: {0}".format(msg_dict)
+        )
+    if not isinstance(resp_dict, dict):
+        resp_dict = {}
     return_code = resp_dict.get("RETURN_CODE") or msg_dict.get("RETURN_CODE") or 0
     if return_code != 200:
         raise ValueError(
