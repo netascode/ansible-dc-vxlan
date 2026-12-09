@@ -139,7 +139,8 @@ def _model_diff(before, after, path='$'):
     if after is _MISSING:
         yield from _missing_diff(before, path, '-')
         return
-    if before == after:
+    # 0 == False in Python but the saved JSON differs: also compare the JSON text
+    if before == after and _value_text(before) == _value_text(after):
         return
 
     if isinstance(before, dict) and isinstance(after, dict):
