@@ -185,6 +185,7 @@ except ImportError:
 
 import os
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import data_model_key_check
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.schema_errors import refine_errors
 
 display = Display()
 
@@ -227,6 +228,7 @@ class OptimizedValidator(_ValidatorBase):
                     self.data = merged_data
                 if not self.errors:
                     self.errors = merged_errors
+                self.errors = refine_errors(self.errors, self.data, self.schema, strict)
             return bool(self.errors)
         return super().validate_syntax(input_paths, strict)
 
