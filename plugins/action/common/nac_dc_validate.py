@@ -37,6 +37,7 @@ else:
 
 
 import re
+import yaml
 from pathlib import Path
 
 
@@ -69,15 +70,81 @@ def _expand_model_files(paths):
     return files
 
 
+class ModelFileError(ValueError):
+    pass
+
+
+def _invalid_root_kind(path):
+    # Read only the first YAML events: nac-yaml >= 2.1 skips a file whose root is not a mapping with a warning
+    try:
+        with open(path, 'rb') as stream:
+            for event in yaml.parse(stream):
+                if isinstance(event, (yaml.StreamStartEvent, yaml.DocumentStartEvent)):
+                    continue
+                if isinstance(event, yaml.MappingStartEvent):
+                    return None
+                if isinstance(event, yaml.SequenceStartEvent):
+                    return 'list'
+                if isinstance(event, yaml.ScalarEvent):
+                    return None if event.value in ('', '~', 'null', 'Null', 'NULL') and event.tag is None else 'scalar'
+                return 'alias' if isinstance(event, yaml.AliasEvent) else None
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
+        return None
+    return None
+
+
+def _check_model_files(model_files):
+    for model_file in model_files:
+        kind = _invalid_root_kind(model_file)
+        if kind:
+            raise ModelFileError(["Model file root is a {0}, not a mapping: '{1}'.".format(kind, model_file),
+                                  "Model file not loaded: '{0}'.".format(model_file)])
+        # The C parser accepts a repeated key next to a << merge: reload such a file with the strict default parser
+        try:
+            with open(model_file, 'rb') as stream:
+                merge_used = b'<<' in stream.read()
+        except OSError:
+            merge_used = False
+        if merge_used:
+            try:
+                load_yaml_files([model_file])
+            except Exception as file_error:
+                raise ModelFileError(_file_error_lines(model_file, file_error)) from file_error
+
+
 def _load_model_files(paths):
     model_files = _expand_model_files(paths)
+    _check_model_files(model_files)
     try:
         return load_yaml_files(model_files, typ="safe")
     except TypeError:
         return load_yaml_files(model_files)
 
 
+def _file_error_lines(model_file, file_error):
+    problem = getattr(file_error, "problem", None) or str(file_error).splitlines()[0]
+    if "duplicate key" in problem.lower():
+        match = re.search(r"duplicate key ['\"]([^'\"]+)['\"]", problem, re.IGNORECASE)
+        key = match.group(1) if match else "unknown"
+        context_mark = getattr(file_error, "context_mark", None)
+        problem_mark = getattr(file_error, "problem_mark", None)
+        first_line = getattr(context_mark, "line", -1) + 1
+        duplicate_line = getattr(problem_mark, "line", -1) + 1
+        return [
+            "Duplicate YAML key '{0}' in '{1}' (line {2}; first occurrence line {3}).".format(
+                key, model_file, duplicate_line, first_line
+            ),
+            "Model file not loaded: '{0}'.".format(model_file),
+        ]
+    return [
+        "YAML loading failed for '{0}': {1}".format(model_file, problem),
+        "Model file not loaded: '{0}'.".format(model_file),
+    ]
+
+
 def _describe_model_load_error(paths, original_error):
+    if isinstance(original_error, ModelFileError):
+        return list(original_error.args[0])
     for model_file in _expand_model_files(paths):
         try:
             try:
@@ -85,24 +152,7 @@ def _describe_model_load_error(paths, original_error):
             except TypeError:
                 load_yaml_files([model_file])
         except Exception as file_error:
-            problem = getattr(file_error, "problem", None) or str(file_error).splitlines()[0]
-            if "duplicate key" in problem.lower():
-                match = re.search(r"duplicate key ['\"]([^'\"]+)['\"]", problem, re.IGNORECASE)
-                key = match.group(1) if match else "unknown"
-                context_mark = getattr(file_error, "context_mark", None)
-                problem_mark = getattr(file_error, "problem_mark", None)
-                first_line = getattr(context_mark, "line", -1) + 1
-                duplicate_line = getattr(problem_mark, "line", -1) + 1
-                return [
-                    "Duplicate YAML key '{0}' in '{1}' (line {2}; first occurrence line {3}).".format(
-                        key, model_file, duplicate_line, first_line
-                    ),
-                    "Model file not loaded: '{0}'.".format(model_file),
-                ]
-            return [
-                "YAML loading failed for '{0}': {1}".format(model_file, problem),
-                "Model file not loaded: '{0}'.".format(model_file),
-            ]
+            return _file_error_lines(model_file, file_error)
 
     return [
         "Model files could not be loaded.",
@@ -141,6 +191,16 @@ display = Display()
 _ValidatorBase = nac_validate.validator.Validator if NAC_VALIDATE_IMPORT_ERROR is None else object
 
 
+def _semantic_error_lines(validation_exc):
+    # nac-validate >= 2.0.0 keeps only the rule title in .errors; the offending elements are in .structured_results
+    lines = []
+    for result in getattr(validation_exc, 'structured_results', None) or []:
+        if getattr(result, 'blocking', True):
+            details = [item.get('message', str(item)) if isinstance(item, dict) else str(item) for item in result.errors]
+            lines.append("Semantic error, rule {0}: {1} ({2})".format(result.rule_id, result.description, details))
+    return lines or list(getattr(validation_exc, 'errors', None) or [str(validation_exc)])
+
+
 class OptimizedValidator(_ValidatorBase):
 
     def validate_syntax(self, input_paths, strict=True):
@@ -155,6 +215,18 @@ class OptimizedValidator(_ValidatorBase):
                 for result in syntax_exc.results:
                     for error in result.errors:
                         self.errors.append(f"Syntax error '{result.data}': {error}")
+            if self.errors:
+                # Failure only: the stock per-file validation names the file at fault
+                merged_errors, self.errors = self.errors, []
+                merged_data, self.data = self.data, None
+                try:
+                    super().validate_syntax(input_paths, strict)
+                except _NacValidationError:
+                    pass
+                finally:
+                    self.data = merged_data
+                if not self.errors:
+                    self.errors = merged_errors
             return bool(self.errors)
         return super().validate_syntax(input_paths, strict)
 
@@ -311,7 +383,7 @@ class ActionModule(ActionBase):
                 validator.validate_semantics([mdata])
                 iteration_errors = list(validator.errors)
             except _NacValidationError as validation_exc:
-                iteration_errors = list(getattr(validation_exc, 'errors', None) or [str(validation_exc)])
+                iteration_errors = _semantic_error_lines(validation_exc)
 
             msg = ""
             for error in iteration_errors:

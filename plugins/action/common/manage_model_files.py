@@ -273,6 +273,11 @@ class ActionModule(ActionBase):
                     display.display("Service model changes for {0}:".format(os.path.basename(path)))
                     display.display("\n".join(diff_lines))
 
+        if self._task.check_mode:
+            results['changed'] = not unchanged
+            results['end_host'] = False
+            return results
+
         for key, path in paths.items():
             mode = existing_mode(path)
             if save_previous and os.path.exists(path):
