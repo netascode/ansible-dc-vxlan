@@ -5,10 +5,6 @@
 # DO NOT EDIT MANUALLY
 #
 
-{# Interface properties supported when the selected ND 4.3.1 SMU is active (nd_patch_enabled, set by connectivity_check) #}
-{%- set ndfc_supports_interface_properties =
-  nd_patch_enabled
-%}
 {% if data_model_extended.vxlan.topology.vpc_peers is defined %}
 {% for vpc_pair, vpc_data in data_model_extended.vxlan.topology.interfaces.vpc_interfaces.items() %}
 {% for vpc_id, switches in vpc_data.items() %}
@@ -75,9 +71,8 @@
 {% endif %}
 {% endif %}
 {% endif %}
-{% if ndfc_supports_interface_properties %}
-    enable_pfc: {{ switches[peer1].enable_priority_flow_control | default(defaults.vxlan.topology.switches.interfaces.topology_switch_trunk_po_interface.enable_priority_flow_control) | lower }}
 {% if nd_patch_enabled %}
+    enable_pfc: {{ switches[peer1].enable_priority_flow_control | default(defaults.vxlan.topology.switches.interfaces.topology_switch_trunk_po_interface.enable_priority_flow_control) | lower }}
 {% if switches[peer1].bandwidth is defined %}
     bandwidth: {{ switches[peer1].bandwidth }}
 {% endif %}
@@ -94,7 +89,6 @@
     enable_vlan_mapping: {{ switches[peer1]['enable_vlan_mapping'] | default(defaults.vxlan.topology.switches.interfaces.topology_switch_trunk_po_interface.enable_vlan_mapping) | lower }}
 {% if (switches[peer1]['enable_vlan_mapping'] | default(defaults.vxlan.topology.switches.interfaces.topology_switch_trunk_po_interface.enable_vlan_mapping)) and switches[peer1]['vlan_mapping'] is defined %}
     vlan_mapping_entries: {{ switches[peer1]['vlan_mapping'] | to_json }}
-{% endif %}
 {% endif %}
 {# Data model defines SPANNING-TREE PORT TYPE: none, while base collection defines SPANNING-TREE PORT TYPE: no #}
     spanning_tree_port_type: "{{ translate(switches[peer1].spanning_tree_port_type | default(defaults.vxlan.topology.switches.interfaces.topology_switch_trunk_po_interface.spanning_tree_port_type), {'none': 'no'}) }}"
@@ -165,9 +159,8 @@
 {% endif %}
 {% endif %}
 {% endif %}
-{% if ndfc_supports_interface_properties %}
-    enable_pfc: {{ switches[peer1].enable_priority_flow_control | default(defaults.vxlan.topology.switches.interfaces.topology_switch_access_po_interface.enable_priority_flow_control) | lower }}
 {% if nd_patch_enabled %}
+    enable_pfc: {{ switches[peer1].enable_priority_flow_control | default(defaults.vxlan.topology.switches.interfaces.topology_switch_access_po_interface.enable_priority_flow_control) | lower }}
 {% if switches[peer1].bandwidth is defined %}
     bandwidth: {{ switches[peer1].bandwidth }}
 {% endif %}
@@ -180,7 +173,6 @@
     enable_netflow: {{ switches[peer1]['enable_netflow'] | default(defaults.vxlan.topology.switches.interfaces.topology_switch_access_po_interface.enable_netflow) | lower }}
 {% if switches[peer1]['enable_netflow'] | default(defaults.vxlan.topology.switches.interfaces.topology_switch_access_po_interface.enable_netflow) and switches[peer1]['netflow_monitor'] is defined %}
     netflow_monitor: {{ switches[peer1]['netflow_monitor'] | to_json }}
-{% endif %}
 {% endif %}
 {# Data model defines SPANNING-TREE PORT TYPE: none, while base collection defines SPANNING-TREE PORT TYPE: no #}
     spanning_tree_port_type: "{{ translate(switches[peer1].spanning_tree_port_type | default(defaults.vxlan.topology.switches.interfaces.topology_switch_access_po_interface.spanning_tree_port_type), {'none': 'no'}) }}"
@@ -294,18 +286,10 @@
     pc_mode: "{{ switches[peer1].pc_mode | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.pc_mode) }}"
     bpdu_guard: {{ switches[peer1].enable_bpdu_guard | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_bpdu_guard) | lower }}
     duplex: {{ switches[peer1].duplex | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.duplex) }}
-    enable_pfc: {{ switches[peer1].enable_priority_flow_control | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_priority_flow_control) | lower }}
     disable_lacp_suspend_individual: {{ switches[peer1].disable_lacp_suspend_individual | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.disable_lacp_suspend_individual) | lower }}
     enable_lacp_vpc_convergence: {{ switches[peer1].enable_lacp_vpc_convergence | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_lacp_vpc_convergence) | lower }}
     lacp_port_priority: {{ switches[peer1].lacp_port_priority | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.lacp_port_priority) }}
     lacp_rate: {{ switches[peer1].lacp_rate | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.lacp_rate) }}
-    enable_qos: {{ switches[peer1].enable_qos | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_qos) | lower }}
-{% if switches[peer1].enable_qos | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_qos) %}
-    qos_policy: {{ switches[peer1].qos_policy | default("") | to_json }}
-{% endif %}
-{% if switches[peer1].queuing_policy is defined %}
-    queuing_policy: {{ switches[peer1].queuing_policy | default("") | to_json }}
-{% endif %}
     copy_description: {{ switches[peer1].copy_description | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.copy_description) | lower }}
     peer1_description: {{ switches[peer1].description | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.description) | to_json }}
     peer2_description: {{ switches[peer2].description | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.description) | to_json }}
@@ -332,7 +316,15 @@
         secondary_vlans: "{{ convert_ranges(mapping.secondary_vlans, '') | trim }}"
 {% endfor %}
 {% endif %}
-{% if ndfc_supports_interface_properties %}
+{% if nd_patch_enabled %}
+    enable_pfc: {{ switches[peer1].enable_priority_flow_control | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_priority_flow_control) | lower }}
+    enable_qos: {{ switches[peer1].enable_qos | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_qos) | lower }}
+{% if switches[peer1].enable_qos | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_qos) %}
+    qos_policy: {{ switches[peer1].qos_policy | default("") | to_json }}
+{% endif %}
+{% if switches[peer1].queuing_policy is defined %}
+    queuing_policy: {{ switches[peer1].queuing_policy | default("") | to_json }}
+{% endif %}
 {# Data model defines ENABLE LLDP TRANSMIT/RECEIVE, while base collection defines DISABLE LLDP TRANSMIT/RECEIVE #}
     disable_lldp_transmit: {{ translate(switches[peer1].enable_lldp_transmit | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_lldp_transmit), {true: 'false', false: 'true'}) }}
     disable_lldp_receive: {{ translate(switches[peer1].enable_lldp_receive | default(defaults.vxlan.topology.switches.interfaces.topology_switch_pvlan_po_interface.enable_lldp_receive), {true: 'false', false: 'true'}) }}
