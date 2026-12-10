@@ -41,7 +41,7 @@ def _resolve(data, path):
     node = data
     for token in _TOKEN.findall(path):
         if token.startswith('['):
-            key, _, value = token[1:-1].partition('=')
+            key, value = token[1:-1].partition('=')[::2]
             node = next((i for i in node if isinstance(i, dict) and str(i.get(key)) == value), None) if isinstance(node, list) else None
         elif isinstance(node, list) and token.isdigit():
             node = node[int(token)] if int(token) < len(node) else None
