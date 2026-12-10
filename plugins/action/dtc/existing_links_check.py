@@ -67,6 +67,9 @@ class ActionModule(ActionBase):
         'enable_macsec': 'ENABLE_MACSEC',
     }
 
+    # Text the controller stores as typed: compared case-sensitively (booleans and addresses are not)
+    CASE_SENSITIVE_FIELDS = ('peer1_description', 'peer2_description', 'peer1_cmds', 'peer2_cmds')
+
     # Optional/conditional fields that may be absent from desired profile
     # but present on controller (field removal detection)
     REMOVAL_KEYS = {
@@ -108,7 +111,9 @@ class ActionModule(ActionBase):
             if pkey in profile:
                 desired_val = str(profile[pkey]).strip()
                 ctrl_val = str(nv.get(nv_key, '')).strip()
-                if desired_val.lower() != ctrl_val.lower():
+                if pkey not in self.CASE_SENSITIVE_FIELDS:
+                    desired_val, ctrl_val = desired_val.lower(), ctrl_val.lower()
+                if desired_val != ctrl_val:
                     display.vvv(
                         f"existing_links_check: DIFF [{src}:{src_if}->{dst}:{dst_if}]: "
                         f"{pkey}={desired_val!r} vs {nv_key}={ctrl_val!r}"
