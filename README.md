@@ -28,6 +28,25 @@ The `validate` role ensures that the data model is correct and that the data mod
 
 As part of the VXLAN as Code service from Cisco, you will also be able to utilize the semantic validation feature to make sure that the data model matches the intended expected values. This is a powerful feature that allows you to ensure that the data model is correct before it is deployed to the network. Additonally the validate role allows creation of rules that can be used to prevent operators from making specific configurations that are not allowed in the network. These can be as simple as enforcing proper naming conventions to more complex rules for interconnectivity issues that should be avoided. These rules are coded in Python and can be constructed as part of the Services as Code offer.
 
+#### Structured policy parameters
+
+Rule 550 validates structured policy `template_vars` with
+[the generated Yamale schema](resources/policy_json_params_schema.yml) before preparation.
+The separate [encoding registry](resources/policy_json_params.yml) maps canonical field names
+to ND nvPairs; its field names and encoded output are unchanged by the validation engine.
+The schema covers 47 policy/device templates from the ND 4.3.1 snapshot and checks required
+values, unknown fields, types, choices, ranges, text lengths/patterns and IP/MAC formats.
+
+Write integer and boolean fields as native YAML values, not quoted strings. Whole numbers in
+text fields and numeric/boolean choices are validated as their wire text without changing
+the model. Known null, blank-string and empty-list fields count as omitted; required fields
+therefore fail validation. YAML `filename` input follows the same validation path.
+
+Raw top-level encoded strings retain pass-through support, and scalar `env_var_` placeholders
+are not value-validated before runtime substitution. Conditional/cross-field requirements
+and switch/interface existence remain with ND. Install [the Python requirements](requirements.txt),
+including Yamale, alongside the collection.
+
 ### Create Role
 
 Role: [cisco.nac_dc_vxlan.dtc.create](https://github.com/netascode/ansible-dc-vxlan/blob/develop/roles/dtc/create/README.md)
@@ -85,11 +104,12 @@ The following control variables are available in this collection.
 | Variable | Description | Default Value |
 | -------- | ------- | ------- |
 | `force_run_all` | Force all roles in the collection to run | `false` |
+| `stage_remove` | Leave changes made by the remove role staged on the controller instead of deploying them | `false` |
 | `edge_connections_delete_mode` | Remove edge_connections state as part of the remove role | `false` |
 | `interface_delete_mode` | Remove interface state as part of the remove role | `false` |
 | `inventory_delete_mode` | Remove inventory state as part of the remove role | `false` |
 | `link_fabric_delete_mode` | Remove fabric link state as part of the remove role | `false` |
-| `link_vpc_delete_mode` | Remove vpc link state as part of the remove role | `false` |
+| `link_vpc_delete_mode` | Remove vpc link state as part of the remove role (currently not used by any remove step) | `false` |
 | `multisite_child_fabric_delete_mode` | Remove child fabric from MSD fabric as part of the remove role | `false` |
 | `multisite_network_delete_mode` | Remove network state as part of the remove role for multisite (MSD) fabrics | `false` |
 | `multisite_vrf_delete_mode` | Remove vrf state as part of the remove role for multisite (MSD) fabrics | `false` |
@@ -102,6 +122,12 @@ The following control variables are available in this collection.
 These variables are described in more detail in different sections of this document.
 
 The default settings can be overridden in `group_vars`.
+
+These control variables are booleans. Accepted values are `true`/`false`, `yes`/`no`, `on`/`off` and
+`1`/`0` (case-insensitive, without surrounding spaces), including when passed as extra vars on the
+command line, for example `-e interface_delete_mode=false` or `-e force_run_all=true`. Any other value,
+including an empty or null value, fails the run during the validate role before any changes are made
+on the controller.
 
 ## Quick Start Guide
 
