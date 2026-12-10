@@ -36,6 +36,7 @@ from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_function
     link_endpoint_key,
     resolve_link_endpoints,
     switch_mgmt_ip_map,
+    switch_serial_ip_map,
 )
 
 display = Display()
@@ -238,7 +239,7 @@ class ActionModule(ActionBase):
         switches = args['switch_data_model']
         existing_index = self._index_existing_links(
             args['existing_links'],
-            switch_mgmt_ip_map(switches, key='serial_number'),
+            switch_serial_ip_map(switches),
             switch_mgmt_ip_map(switches),
         )
         required_links = []

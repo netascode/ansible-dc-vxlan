@@ -36,8 +36,10 @@ from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_function
     FABRIC_LINK_TEMPLATE_IPV6_LINK_LOCAL,
     fabric_link_endpoints,
     link_endpoint_key,
+    lookup_switch_ip,
     resolve_link_endpoints,
     switch_mgmt_ip_map,
+    switch_serial_ip_map,
 )
 
 display = Display()
@@ -78,7 +80,7 @@ class ActionModule(ActionBase):
             results.update(failed=True, msg=f"links_filter_and_remove: {error.message}")
             return results
 
-        serial_ip_map = switch_mgmt_ip_map(args['switch_data_model'], key='serial_number')
+        serial_ip_map = switch_serial_ip_map(args['switch_data_model'])
         name_ip_map = switch_mgmt_ip_map(args['switch_data_model'])
         known_devices = {str(ip).lower() for ip in (*serial_ip_map.values(), *name_ip_map.values())}
         managed_link_keys = {
@@ -86,8 +88,8 @@ class ActionModule(ActionBase):
         }
         # Data model entries without a template (e.g. manual underlay allocation) are not rendered as links but still declare the link
         for link in args['declared_links']:
-            src = name_ip_map.get(str(link.get('source_device')).lower(), link.get('source_device'))
-            dst = name_ip_map.get(str(link.get('dest_device')).lower(), link.get('dest_device'))
+            src = lookup_switch_ip(name_ip_map, link.get('source_device'), link.get('source_device'))
+            dst = lookup_switch_ip(name_ip_map, link.get('dest_device'), link.get('dest_device'))
             managed_link_keys.add(link_endpoint_key(
                 (src, normalize_interface(link.get('source_interface'))), (dst, normalize_interface(link.get('dest_interface')))))
         links_to_be_removed = []

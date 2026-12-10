@@ -139,16 +139,67 @@ def resolve_child_fabric_switch(identifier, child_fabric_switches):
     return None
 
 
+def _mgmt_ip(switch):
+    mgmt = switch.get('management') or {}
+    return mgmt.get('management_ipv4_address') or mgmt.get('management_ipv6_address')
+
+
+class _SwitchIpMap(dict):
+    """dict {name: management IP} that remembers the lowercase names shared by several switches."""
+    ambiguous = frozenset()
+
+
 def switch_mgmt_ip_map(switches, key='name'):
-    """Return {lowercase switch <key> (e.g. 'name', 'serial_number'): management IP}, preferring IPv4 over IPv6."""
-    ip_map = {}
+    """
+    Return {switch <key> (e.g. 'name'): management IP}, preferring IPv4 over IPv6.
+
+    Keys keep their case so two switches whose names differ only by case stay distinct; the
+    lowercase form is added only when it is unambiguous. Use lookup_switch_ip() to read it.
+    """
+    ip_map = _SwitchIpMap()
+    lowered = {}
     for switch in switches or []:
         identifier = switch.get(key)
-        mgmt = switch.get('management') or {}
-        mgmt_ip = mgmt.get('management_ipv4_address') or mgmt.get('management_ipv6_address')
+        mgmt_ip = _mgmt_ip(switch)
         if identifier and mgmt_ip:
-            ip_map[str(identifier).lower()] = mgmt_ip
+            identifier = str(identifier)
+            ip_map[identifier] = mgmt_ip
+            lowered.setdefault(identifier.lower(), set()).add(identifier)
+    for low, identifiers in lowered.items():
+        if len(identifiers) == 1 and low not in ip_map:
+            ip_map[low] = ip_map[next(iter(identifiers))]
+    ip_map.ambiguous = frozenset(low for low, identifiers in lowered.items() if len(identifiers) > 1)
     return ip_map
+
+
+def switch_serial_ip_map(switches):
+    """
+    Return {lowercase serial: management IP} for the switch serial_number and, during a POAP
+    replacement, the temporary poap.preprovision.serial_number that the controller may still report.
+    """
+    ip_map = {}
+    for switch in switches or []:
+        mgmt_ip = _mgmt_ip(switch)
+        if not mgmt_ip:
+            continue
+        preprovision = (switch.get('poap') or {}).get('preprovision') or {}
+        for serial in (switch.get('serial_number'), preprovision.get('serial_number')):
+            if serial:
+                ip_map[str(serial).lower()] = mgmt_ip
+    return ip_map
+
+
+def lookup_switch_ip(ip_map, identifier, default=None):
+    """Management IP for a switch name: exact match first, then the case-insensitive form when unambiguous."""
+    if identifier is None:
+        return default
+    identifier = str(identifier)
+    if identifier in ip_map:
+        return ip_map[identifier]
+    low = identifier.lower()
+    if low in getattr(ip_map, 'ambiguous', ()):
+        return default
+    return ip_map.get(low, default)
 
 
 def resolve_link_endpoints(existing_link, serial_ip_map, name_ip_map):
@@ -156,7 +207,8 @@ def resolve_link_endpoints(existing_link, serial_ip_map, name_ip_map):
     Return ((sw1_device, sw1_if), (sw2_device, sw2_if)) for an NDFC link, or None if incomplete.
 
     Each side is translated to its management IP by sw-serial-number (stable across hostname
-    changes), falling back to sw-sys-name only when the controller omits the serial.
+    changes), including the temporary POAP serial of a pending replacement. When the serial is
+    unknown, or the controller omits it, the sw-sys-name is used.
     Unresolved identifiers are returned as-is, so they never match a data model IP.
     """
     endpoints = []
@@ -167,11 +219,10 @@ def resolve_link_endpoints(existing_link, serial_ip_map, name_ip_map):
         interface = info.get('if-name')
         if not interface or not (serial or name):
             return None
-        if serial:
-            device = serial_ip_map.get(str(serial).lower(), serial)
-        else:
-            device = name_ip_map.get(str(name).lower(), name)
-        endpoints.append((device, interface))
+        device = serial_ip_map.get(str(serial).lower()) if serial else None
+        if device is None and name:
+            device = lookup_switch_ip(name_ip_map, name)
+        endpoints.append((device if device is not None else (serial or name), interface))
     return tuple(endpoints)
 
 
