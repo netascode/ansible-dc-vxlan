@@ -176,16 +176,21 @@ def switch_serial_ip_map(switches):
     """
     Return {lowercase serial: management IP} for the switch serial_number and, during a POAP
     replacement, the temporary poap.preprovision.serial_number that the controller may still report.
+    A real serial always wins over the preprovision serial of another switch.
     """
     ip_map = {}
+    pending = {}
     for switch in switches or []:
         mgmt_ip = _mgmt_ip(switch)
         if not mgmt_ip:
             continue
-        preprovision = (switch.get('poap') or {}).get('preprovision') or {}
-        for serial in (switch.get('serial_number'), preprovision.get('serial_number')):
-            if serial:
-                ip_map[str(serial).lower()] = mgmt_ip
+        if switch.get('serial_number'):
+            ip_map[str(switch['serial_number']).lower()] = mgmt_ip
+        preprovision_serial = ((switch.get('poap') or {}).get('preprovision') or {}).get('serial_number')
+        if preprovision_serial:
+            pending[str(preprovision_serial).lower()] = mgmt_ip
+    for serial, mgmt_ip in pending.items():
+        ip_map.setdefault(serial, mgmt_ip)
     return ip_map
 
 

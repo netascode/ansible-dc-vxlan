@@ -162,13 +162,13 @@ class NdfcModuleExecutor:
         without links, so the same read is repeated with dcnm_rest, which reports the HTTP status.
 
         Returns:
-            Tuple (confirmed, detail): confirmed is True for HTTP 200 with a list; detail describes the failure.
+            Tuple (confirmed, detail): confirmed is True for HTTP 200 with a list (or no data); detail describes the failure.
         """
         result = self.execute_rest("GET", FABRIC_LINKS_PATH.format(fabric_name))
         if not isinstance(result, dict):
             return False, "unexpected result {0!r}".format(result)
         response = result.get('response')
-        if isinstance(response, dict) and response.get('RETURN_CODE') == 200 and isinstance(response.get('DATA'), list):
+        if isinstance(response, dict) and response.get('RETURN_CODE') == 200 and (isinstance(response.get('DATA'), list) or response.get('DATA') in (None, {})):
             return True, ''
         failure = response if isinstance(response, dict) else result.get('msg') or result
         if isinstance(failure, dict):
