@@ -24,8 +24,8 @@ Added
 Fixed
 -----
 
-* [Strictly convert boolean control flags passed as extra vars (-e key=value)](https://github.com/netascode/ansible-dc-vxlan/pull/911)
-* [queuing_policy is constrainted to the enable_qos flag](https://github.com/netascode/ansible-dc-vxlan/pull/895)
+* `Strictly convert boolean control flags passed as extra vars (-e key=value) <https://github.com/netascode/ansible-dc-vxlan/pull/911>`_
+* `queuing_policy is constrainted to the enable_qos flag <https://github.com/netascode/ansible-dc-vxlan/pull/895>`_
 
 `0.9.1`_
 =====================
