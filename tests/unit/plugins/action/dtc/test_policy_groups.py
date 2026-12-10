@@ -45,11 +45,11 @@ class FakeND:
         if method == "GET" and "/policyGroups/" in path:
             return self.groups[path.rsplit("/", 1)[1]]
         if method == "POST" and path.endswith("/policyGroups"):
-            return {"policyGroups": [{"status": "success"} for _ in body["policyGroups"]]}
+            return {"policyGroups": [{"status": "success"} for _item in body["policyGroups"]]}
         return {}
 
     def methods(self):
-        return [(method, path.replace(BASE, "")) for method, path, _ in self.calls]
+        return [(method, path.replace(BASE, "")) for method, path, _body in self.calls]
 
 
 def plugin(fake):
@@ -118,7 +118,7 @@ def test_merge_settings_and_membership_recreates_group_without_deploy():
     created = fake.calls[1][2]["policyGroups"][0]
     assert created["switchIds"] == ["S1", "S2"] and created["templateInputs"] == {"BANNER": "new\n"}
     assert res["updated"] == ["nac_banner"] and res["changed"] is True
-    assert not any("deploy" in path for _, path, _ in fake.calls)
+    assert not any("deploy" in call[1] for call in fake.calls)
 
 
 def test_merge_recreates_group_when_nd_blocks_update():
