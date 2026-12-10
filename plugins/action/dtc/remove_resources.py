@@ -380,7 +380,16 @@ class ResourceRemover(PipelineRunnerBase):
 
         existing_links = query_result.get('response', [])
         if not existing_links:
-            # No existing links — nothing to remove
+            confirmed, detail = self.executor.confirm_empty_fabric_links(self.fabric_name)
+            if not confirmed:
+                return {
+                    'failed': True,
+                    'msg': (
+                        f"Could not read the fabric links of {self.fabric_name} from the controller, "
+                        f"the removal is not performed and stays pending: {detail}"
+                    ),
+                }
+            # Confirmed empty — nothing to remove
             resource_entry = self.resource_data.get('fabric_links', {})
             if isinstance(resource_entry, dict):
                 resource_entry['module_data'] = []

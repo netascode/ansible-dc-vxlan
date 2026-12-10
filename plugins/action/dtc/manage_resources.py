@@ -195,7 +195,16 @@ class ResourceManager(PipelineRunnerBase):
 
         existing_links = query_result.get('response', [])
         if not existing_links:
-            # No existing links — all configured links are new/required
+            confirmed, detail = self.executor.confirm_empty_fabric_links(self.fabric_name)
+            if not confirmed:
+                return {
+                    'failed': True,
+                    'msg': (
+                        f"Could not read the fabric links of {self.fabric_name} from the controller, "
+                        f"the links are not created: {detail}"
+                    ),
+                }
+            # Confirmed empty — all configured links are new/required
             self._set_module_data(resource_name, data)
             return {'changed': False, 'msg': 'No existing links on controller'}
 

@@ -39,6 +39,9 @@ from ansible.utils.display import Display
 display = Display()
 
 
+FABRIC_LINKS_PATH = "/appcenter/cisco/ndfc/api/v1/lan-fabric/rest/control/links/fabrics/{}"
+
+
 class NdfcModuleExecutor:
     """
     Encapsulates all NDFC module execution logic.
@@ -150,6 +153,27 @@ class NdfcModuleExecutor:
             task_vars=self.task_vars,
             tmp=self.tmp,
         )
+
+    def confirm_empty_fabric_links(self, fabric_name):
+        """
+        Confirm that an empty dcnm_links query is a valid empty inventory and not a failed read.
+
+        dcnm_links returns an empty response for an HTTP failure as well as for a fabric
+        without links, so the same read is repeated with dcnm_rest, which reports the HTTP status.
+
+        Returns:
+            Tuple (confirmed, detail): confirmed is True for HTTP 200 with a list; detail describes the failure.
+        """
+        result = self.execute_rest("GET", FABRIC_LINKS_PATH.format(fabric_name))
+        if not isinstance(result, dict):
+            return False, "unexpected result {0!r}".format(result)
+        response = result.get('response')
+        if isinstance(response, dict) and response.get('RETURN_CODE') == 200 and isinstance(response.get('DATA'), list):
+            return True, ''
+        failure = response if isinstance(response, dict) else result.get('msg') or result
+        if isinstance(failure, dict):
+            failure = "HTTP {0}: {1}".format(failure.get('RETURN_CODE', '?'), failure.get('MESSAGE') or failure.get('DATA') or '')
+        return False, str(failure)[:300]
 
     def execute_plugin(self, module_name, module_args):
         """
