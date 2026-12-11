@@ -20,7 +20,7 @@
 {% endif %}
 {% endif %}
 {% endif %}
-{% if vxlan.global.ibgp.mpls_handoff.enable | default(defaults.vxlan.global.ibgp.mpls_handoff.enable) %}
+{% if vxlan.global.ibgp.mpls_handoff.enable | default(defaults.vxlan.global.ibgp.mpls_handoff.enable) | ansible.builtin.bool %}
   MPLS_LOOPBACK_IP_RANGE: {{ vxlan.global.ibgp.mpls_handoff.loopback_ip_range | default(defaults.vxlan.global.ibgp.mpls_handoff.loopback_ip_range) }}
 {% endif %}
 {% if vxlan.global.ibgp.layer2_vni_range.from is defined %}
@@ -79,3 +79,27 @@
 {% set l3_vlan_range = defaults.vxlan.global.ibgp.layer3_vlan_range.from ~ '-' ~ defaults.vxlan.global.ibgp.layer3_vlan_range.to %}
 {% endif %}
   VRF_VLAN_RANGE: {{ l3_vlan_range }}
+{% set vrf_vtep_ap = vxlan.global.ibgp.vrf_vtep_loopback.ipv4.auto_provision | default(defaults.vxlan.global.ibgp.vrf_vtep_loopback.ipv4.auto_provision | default(none)) %}
+{% if vrf_vtep_ap is not none %}
+  PER_VRF_LOOPBACK_AUTO_PROVISION: {{ vrf_vtep_ap }}
+  PER_VRF_LOOPBACK_IP_RANGE: "{{ (vxlan.global.ibgp.vrf_vtep_loopback.ipv4.pool | default(defaults.vxlan.global.ibgp.vrf_vtep_loopback.ipv4.pool)) if vrf_vtep_ap | ansible.builtin.bool else '' }}"
+{% endif %}
+{% if nd_version | cisco.nac_dc_vxlan.version_compare('3.2.2', '>=') %}
+{% set vrf_vtep_ap = vxlan.global.ibgp.vrf_vtep_loopback.ipv6.auto_provision | default(defaults.vxlan.global.ibgp.vrf_vtep_loopback.ipv6.auto_provision | default(none)) %}
+{% if vrf_vtep_ap is not none %}
+  PER_VRF_LOOPBACK_AUTO_PROVISION_V6: {{ vrf_vtep_ap }}
+  PER_VRF_LOOPBACK_IP_RANGE_V6: "{{ (vxlan.global.ibgp.vrf_vtep_loopback.ipv6.pool | default(defaults.vxlan.global.ibgp.vrf_vtep_loopback.ipv6.pool)) if vrf_vtep_ap | ansible.builtin.bool else '' }}"
+{% endif %}
+{% endif %}
+{% if nd_version | cisco.nac_dc_vxlan.version_compare('4.2.1', '>=') %}
+{% set vrf_vtep_ap = vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv4.auto_provision | default(defaults.vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv4.auto_provision | default(none)) %}
+{% if vrf_vtep_ap is not none %}
+  perVrfUniqueLoopbackAutoProvision: {{ vrf_vtep_ap }}
+  perVrfUniqueLoopbackIpRange: "{{ (vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv4.pool | default(defaults.vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv4.pool)) if vrf_vtep_ap | ansible.builtin.bool else '' }}"
+{% endif %}
+{% set vrf_vtep_ap = vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv6.auto_provision | default(defaults.vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv6.auto_provision | default(none)) %}
+{% if vrf_vtep_ap is not none %}
+  perVrfUniqueLoopbackAutoProvisionV6: {{ vrf_vtep_ap }}
+  perVrfUniqueLoopbackIpv6Range: "{{ (vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv6.pool | default(defaults.vxlan.global.ibgp.vrf_vtep_unique_loopback.ipv6.pool)) if vrf_vtep_ap | ansible.builtin.bool else '' }}"
+{% endif %}
+{% endif %}
