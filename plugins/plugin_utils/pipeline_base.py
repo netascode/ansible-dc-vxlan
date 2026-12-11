@@ -55,6 +55,13 @@ from ansible.utils.display import Display
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.registry_loader import (
     RegistryLoader,
 )
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.network_version import (
+    resolve_network_patch_version,
+)
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import (
+    MISSING,
+    to_bool,
+)
 
 display = Display()
 
@@ -89,8 +96,8 @@ class PipelineRunnerBase(ABC):
         self.data_model = params['data_model']
         self.resource_data = params['resource_data']
         self.change_flags = params['change_flags']
-        self.run_map_diff_run = params.get('run_map_diff_run', True)
-        self.force_run_all = params.get('force_run_all', False)
+        self.run_map_diff_run = to_bool(params.get('run_map_diff_run', MISSING), 'run_map_diff_run', True)
+        self.force_run_all = to_bool(params.get('force_run_all', MISSING), 'force_run_all', False)
         self.executor = executor
         self.task_vars = task_vars
 
@@ -293,6 +300,15 @@ class PipelineRunnerBase(ABC):
             save = step.get('save')
             deploy = step.get('deploy')
             skip_validation = step.get('skip_validation')
+            module_controls = {}
+            if module in ('dcnm_network', 'dcnm_interface'):
+                module_controls['patch_version'] = resolve_network_patch_version(
+                    nd_patch_enabled=self.task_vars.get('nd_patch_enabled', False),
+                )
+                display.v(
+                    f"{op_label} [{self.fabric_name}] Discovered network version: "
+                    f"{module_controls['patch_version'] or 'unavailable'}"
+                )
 
             display.v(
                 f"{op_label} [{self.fabric_name}] Executing {module} for "
@@ -309,6 +325,7 @@ class PipelineRunnerBase(ABC):
                 deploy=deploy,
                 fabric_param=fabric_param,
                 skip_validation=skip_validation,
+                **module_controls,
             )
 
             elapsed = time.monotonic() - step_start
