@@ -94,6 +94,63 @@ def task_var_to_bool(templar, task_vars, name, default=MISSING):
     return to_bool(value, name, default)
 
 
+import os
+
+
+def resolve_files_root(task_vars, scope, templar=None):
+    """
+    Return the directory used to read/write generated files for ``scope``.
+
+    scope:
+        'validate' -> service model JSON + run_map files (roles/validate/files)
+        'common'   -> rendered resource data, change-detection flags and
+                      comparison files (roles/dtc/common/files)
+
+    The directory facts resolved once per host by the common_global role
+    (``nac_dc_vxlan_common_files_dir`` / ``nac_dc_vxlan_validate_files_dir``) are
+    used when present, so Python and the YAML tasks always agree. Otherwise,
+    when ``nac_generated_files_path`` is set (surrounding whitespace ignored),
+    generated artifacts go under ``{nac_generated_files_path}/{scope}``; else the
+    in-collection default is used, preserving historical behavior. The returned
+    directory is created if it does not already exist.
+    """
+    task_vars = task_vars or {}
+    if scope not in ('validate', 'common'):
+        raise ValueError("scope must be 'validate' or 'common', got: {0}".format(scope))
+
+    fact = task_vars.get('nac_dc_vxlan_validate_files_dir' if scope == 'validate' else 'nac_dc_vxlan_common_files_dir')
+    if templar is not None and isinstance(fact, str) and '{{' in fact:
+        fact = templar.template(fact, fail_on_undefined=False)
+    fact = ('' if fact is None else str(fact)).strip()
+    if fact in ('None', 'AnsibleUndefined'):
+        fact = ''
+    if fact:
+        root = fact
+    else:
+        raw = task_vars.get('nac_generated_files_path')
+        # group_vars/host_vars values reach action plugins as raw, untemplated
+        # strings (e.g. "{{ lookup('ansible.builtin.env', 'X') }}"); render with
+        # the plugin templar so the literal Jinja text is never used as a path.
+        if templar is not None and isinstance(raw, str) and '{{' in raw:
+            raw = templar.template(raw, fail_on_undefined=False)
+        base = ('' if raw is None else str(raw)).strip()
+        if base in ('None', 'AnsibleUndefined'):
+            base = ''
+        if base:
+            root = os.path.join(base, scope)
+        else:
+            role_path = task_vars.get('role_path') or task_vars.get('common_role_path') or ''
+            if '/roles/' in role_path:
+                collection_root = role_path.rsplit('/roles/', 1)[0]
+            else:
+                collection_root = os.path.dirname(os.path.dirname(role_path))
+            rel = 'roles/validate/files' if scope == 'validate' else 'roles/dtc/common/files'
+            root = os.path.join(collection_root, rel)
+
+    os.makedirs(root, exist_ok=True)
+    return root
+
+
 class NdfcBulkPolicyApiUnavailable(Exception):
     """
     Raised when the NDFC bulk policy lookup API is not available.
