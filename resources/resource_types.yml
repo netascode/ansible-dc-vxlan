@@ -400,6 +400,19 @@ resource_types:
       - ISN
       - External
 
+  # ND policy groups for vxlan.policy.policies with managed_as: group. Renders [] when none are grouped.
+  policy_group:
+    template: ndfc_policy_group.j2
+    output_file: ndfc_policy_group.yml
+    var_name: policy_group_config
+    change_flag: changes_detected_policy_group
+    diff_compare: false
+    fabric_types:
+      - VXLAN_EVPN
+      - eBGP_VXLAN
+      - ISN
+      - External
+
   fabric_links:
     template: ndfc_fabric_links.j2
     output_file: ndfc_fabric_links.yml

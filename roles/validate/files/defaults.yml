@@ -698,6 +698,7 @@ factory_defaults:
     policy:
       template_name: switch_freeform
       priority: 500
+      managed_as: individual
     overlay_extensions:
       vrf_lites:
         ospf:
