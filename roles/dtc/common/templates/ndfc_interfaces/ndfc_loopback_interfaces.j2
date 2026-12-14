@@ -14,7 +14,7 @@
 {% for switch in data_model_extended.vxlan.topology.switches %}
 {% if switch.interfaces is defined %}
 {% for interface in switch.interfaces %}
-{% if interface.mode is defined and interface.mode in ['loopback', 'mpls_loopback', 'fabric_loopback'] %}
+{% if interface.mode is defined and interface.mode in ['loopback', 'fabric_loopback'] %}
 {% set intf_lower = interface.name.lower() %}
 {# Exclude Loopback when use as Routing / VTEP Loopback with manual_underlay_allocation for VXLAN_EVPN #}
 {% if is_manual_allocation is true %}
