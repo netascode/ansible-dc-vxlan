@@ -117,35 +117,16 @@ class Rule:
             "vxlan", "overlay_extensions", "route_control", prefix_list_key])
         if prefix_lists:
             for prefix in prefix_lists:
-                seen_sequences = set()
-                seen_rules = {}
-                location = 'vxlan.overlay_extensions.route_control.{0}.{1}'.format(
-                    prefix_list_key, prefix.get('name', '<unnamed>'))
                 if "entries" in prefix:
                     for entry in prefix["entries"]:
-                        seq = entry.get('seq_number')
-                        if seq is not None:
-                            if seq in seen_sequences:
-                                cls.results.append('{0}: duplicate seq_number {1}'.format(location, seq))
-                            seen_sequences.add(seq)
                         if "prefix" in entry:
                             network, message = cls._parse_ip_cidr(entry["prefix"])
                             if network is None:
                                 cls.results.append(f"In {address_family} Prefix-List: {prefix['name']} {message}")
                                 continue
                             if network.version != (4 if address_family == 'IPv4' else 6):
-                                # Address-family validation is separate from duplicate detection.
+                                # Duplicate detection is in rule 504 (all fabric types).
                                 continue
-                            modifiers = tuple(str(entry.get(key)) if entry.get(key) is not None else None
-                                              for key in ('eq', 'ge', 'le', 'mask'))
-                            rule = (str(network), entry.get('operation'), modifiers)
-                            if rule in seen_rules:
-                                cls.results.append(
-                                    '{0}: duplicate normalized prefix-list entry {1} '
-                                    'at sequences {2} and {3} (same operation and modifiers)'.format(
-                                        location, network, seen_rules[rule], seq))
-                            else:
-                                seen_rules[rule] = seq
 
     @classmethod
     def is_ip_cidr(cls, ip_cidr):
