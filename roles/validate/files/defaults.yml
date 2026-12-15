@@ -384,7 +384,6 @@ factory_defaults:
             lacp_port_priority: 32768
             lacp_rate: normal
             enable_qos: false
-            monitor: false
             enable_storm_control: false
             storm_control_action: default
             enable_lldp_transmit: true
