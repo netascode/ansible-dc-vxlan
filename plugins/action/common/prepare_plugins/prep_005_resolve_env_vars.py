@@ -67,59 +67,44 @@ def resolve_env_var_token(token, path):
 
 def resolve_env_vars_in_string_with_values(value, path):
     """
-    Resolve env_var_ tokens in a plain string and also return the resolved values.
+    Resolve env_var_ tokens in a plain string and return the resolved values.
 
     Returns:
-        (new_value, resolved_count, resolved_values)
+        (new_value, resolved_values)
     """
-    resolved_count = 0
     resolved_values = []
 
     def replace_match(match):
-        nonlocal resolved_count
         token = match.group(0)
         replacement = resolve_env_var_token(token, path)
-        if replacement != token:
-            resolved_count += 1
         if replacement:
             resolved_values.append(replacement)
         return replacement
 
     new_value = ENV_VAR_PATTERN.sub(replace_match, value)
-    return new_value, resolved_count, resolved_values
-
-
-def resolve_env_vars_in_string(value, path):
-    new_value, resolved_count, _values = resolve_env_vars_in_string_with_values(value, path)
-    return new_value, resolved_count
+    return new_value, resolved_values
 
 
 def _resolve_decoded_json_with_values(data, path, resolved_values):
     """In-place resolution on a freshly decoded JSON object, recording resolved values."""
-    resolved_count = 0
-
     if isinstance(data, dict):
         for key, value in data.items():
             current_path = f"{path}.{key}" if path else key
             if isinstance(value, str) and ENV_VAR_PREFIX in value:
-                new_val, count, vals = resolve_env_vars_in_value_pure(value, current_path)
+                new_val, vals = resolve_env_vars_in_value_pure(value, current_path)
                 data[key] = new_val
-                resolved_count += count
                 resolved_values.extend(vals)
             elif isinstance(value, (dict, list)):
-                resolved_count += _resolve_decoded_json_with_values(value, current_path, resolved_values)
+                _resolve_decoded_json_with_values(value, current_path, resolved_values)
     elif isinstance(data, list):
         for index, item in enumerate(data):
             current_path = f"{path}[{index}]"
             if isinstance(item, str) and ENV_VAR_PREFIX in item:
-                new_val, count, vals = resolve_env_vars_in_value_pure(item, current_path)
+                new_val, vals = resolve_env_vars_in_value_pure(item, current_path)
                 data[index] = new_val
-                resolved_count += count
                 resolved_values.extend(vals)
             elif isinstance(item, (dict, list)):
-                resolved_count += _resolve_decoded_json_with_values(item, current_path, resolved_values)
-
-    return resolved_count
+                _resolve_decoded_json_with_values(item, current_path, resolved_values)
 
 
 def resolve_env_vars_in_value_pure(value, path=''):
@@ -134,7 +119,7 @@ def resolve_env_vars_in_value_pure(value, path=''):
     so quotes/backslashes/newlines cannot corrupt the JSON structure.
 
     Returns:
-        (new_value, resolved_count, resolved_values)
+        (new_value, resolved_values)
     """
     stripped = value.strip()
     if stripped[:1] in ('{', '['):
@@ -144,51 +129,10 @@ def resolve_env_vars_in_value_pure(value, path=''):
             decoded = None
         if decoded is not None:
             resolved_values = []
-            count = _resolve_decoded_json_with_values(decoded, path, resolved_values)
-            return json.dumps(decoded, separators=(",", ":")), count, resolved_values
+            _resolve_decoded_json_with_values(decoded, path, resolved_values)
+            return json.dumps(decoded, separators=(",", ":")), resolved_values
 
     return resolve_env_vars_in_string_with_values(value, path)
-
-
-def resolve_env_vars_in_value(value, path):
-    """
-    Resolve env_var_ tokens in a single string value, JSON-aware.
-
-    Returns (new_value, resolved_count). The count reflects token
-    substitutions only; JSON decode/encode never contributes to it.
-    """
-    new_value, count, _values = resolve_env_vars_in_value_pure(value, path)
-    return new_value, count
-
-
-def resolve_env_vars_recursive(data, path=''):
-    """
-    Resolve all env_var_ tokens in a data structure by replacing them
-    with the corresponding environment variable values (in-place).
-
-    Used at runtime by build_resource_data to resolve tokens in
-    module_data (a deep copy) before sending to NDFC modules.
-    """
-    resolved_count = 0
-
-    if isinstance(data, dict):
-        for key, value in data.items():
-            current_path = f"{path}.{key}" if path else key
-            if isinstance(value, str) and ENV_VAR_PREFIX in value:
-                data[key], count = resolve_env_vars_in_value(value, current_path)
-                resolved_count += count
-            elif isinstance(value, (dict, list)):
-                resolved_count += resolve_env_vars_recursive(value, current_path)
-    elif isinstance(data, list):
-        for index, item in enumerate(data):
-            current_path = f"{path}[{index}]"
-            if isinstance(item, str) and ENV_VAR_PREFIX in item:
-                data[index], count = resolve_env_vars_in_value(item, current_path)
-                resolved_count += count
-            elif isinstance(item, (dict, list)):
-                resolved_count += resolve_env_vars_recursive(item, current_path)
-
-    return resolved_count
 
 
 def validate_env_vars_recursive(data, path='', missing=None, validated=None):

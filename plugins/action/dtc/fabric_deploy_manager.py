@@ -55,6 +55,7 @@ from ansible.utils.display import Display
 from ansible.plugins.action import ActionBase
 from ansible_collections.cisco.nac_dc_vxlan.plugins.filter.version_compare import version_compare
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import MISSING, to_bool
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.secret_manager import SecretManager
 from time import monotonic, sleep
 import re
 
@@ -570,7 +571,7 @@ class ActionModule(ActionBase):
 
         results = self.manage_fabrics(results, params)
         if results.get('failed'):
-            return results
+            return self._redact_failure_results(results, task_vars)
 
         if params['fabric_type'] in MULTISITE_FABRIC_TYPES:
             # Manage Deployment For Child Fabrics
@@ -579,9 +580,19 @@ class ActionModule(ActionBase):
             # all child fabrics will be deployed regardless of change detection.
             results = self._resolve_and_process_child_fabrics(results, params)
             if results.get('failed'):
-                return results
+                return self._redact_failure_results(results, task_vars)
 
         return results
+
+    def _redact_failure_results(self, results, task_vars):
+        """Redact env_var_* values and sensitive NDFC keys from failed deploy output."""
+        secret_manager = SecretManager(
+            task_vars=task_vars,
+            data_model=self._task.args.get("data_model"),
+            scan_environment=True,
+        )
+        secret_manager.register_sensitive_nvpairs(results)
+        return secret_manager.redact(results)
 
     def _acquire_msite_data(self, params):
         """Acquire multisite data from create_result cache or controller query fallback.

@@ -85,6 +85,8 @@ SENSITIVE_NVPAIR_KEYS = frozenset({
     'OSPF_AUTH_KEY_PREV',
     'PIM_HELLO_AUTH_KEY',
     'PIM_HELLO_AUTH_KEY_PREV',
+    'bgpPassword',
+    'bgp_password',
     'designerPassword',
     'ntpAuthKey',
     'pimKeys',
@@ -247,9 +249,7 @@ class SecretManager:
             mgmt = sw.get('management') or {}
             poap = sw.get('poap') or {}
             entry = {
-                'username': mgmt.get('username', ''),
                 'password': mgmt.get('password', ''),
-                'discovery_username': poap.get('discovery_username', ''),
                 'discovery_password': poap.get('discovery_password', ''),
             }
             for ip_key in ('management_ipv4_address', 'management_ipv6_address'):
@@ -339,16 +339,16 @@ class SecretManager:
         if ENV_VAR_PREFIX not in value:
             return value
 
-        resolved, _count, secrets = resolve_env_vars_in_value_pure(value, path)
+        resolved, secrets = resolve_env_vars_in_value_pure(value, path)
         for secret in secrets:
             self.register(secret)
         return resolved
 
-    def prepare_and_resolve(self, data, strip_omit=True, path=''):
+    def prepare_and_resolve(self, data):
         """
         Single-pass preparation for module invocation: strips
-        ``__omit_place_holder__`` entries (when ``strip_omit=True``) AND
-        resolves ``env_var_*`` / ``__nac_cred__:*`` tokens just in time.
+        ``__omit_place_holder__`` entries AND resolves ``env_var_*`` /
+        ``__nac_cred__:*`` tokens just in time.
 
         Returns a freshly constructed structure so downstream modules/action
         plugins can never mutate the tokenized ``resource_data`` in memory.
@@ -363,7 +363,7 @@ class SecretManager:
                 cleaned = {}
                 for key, value in obj.items():
                     if isinstance(value, str):
-                        if strip_omit and omit in value:
+                        if omit in value:
                             continue
                         if env_prefix in value or value.startswith(cred_prefix):
                             next_path = f"{cur_path}.{key}" if cur_path else str(key)
@@ -396,7 +396,7 @@ class SecretManager:
                     return resolve_val(obj, cur_path)
             return obj
 
-        return _walk(data, path)
+        return _walk(data, '')
 
     # ══════════════════════════════════════════════════════════════════════════
     # Egress Redaction (Copy-on-Write, Single Compiled Regex)

@@ -105,7 +105,7 @@ class NdfcModuleExecutor:
         # just-in-time in a single tree traversal. The resolved copy lives only
         # on this call stack and is never written back into resource_data.
         if self.secret_manager is not None:
-            config = self.secret_manager.prepare_and_resolve(config, strip_omit=True)
+            config = self.secret_manager.prepare_and_resolve(config)
         else:
             config = self._remove_omit_placeholders(config)
 
