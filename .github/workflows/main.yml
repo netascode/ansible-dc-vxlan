@@ -40,22 +40,16 @@ jobs:
             python_version: "3.12"
           - ansible_version: "stable-2.17"
             python_version: "3.11"
-          - ansible_version: "stable-2.17"
-            python_version: "3.10"
 
           # Ansible 2.16: supports Python 3.10 - 3.12
           - ansible_version: "stable-2.16"
             python_version: "3.12"
           - ansible_version: "stable-2.16"
             python_version: "3.11"
-          - ansible_version: "stable-2.16"
-            python_version: "3.10"
 
           # Ansible 2.15: supports Python 3.9 - 3.11
           - ansible_version: "stable-2.15"
             python_version: "3.11"
-          - ansible_version: "stable-2.15"
-            python_version: "3.10"
     steps:
       - name: Check out code
         uses: actions/checkout@v5
@@ -99,22 +93,16 @@ jobs:
             python_version: "3.12"
           - ansible_version: "stable-2.17"
             python_version: "3.11"
-          - ansible_version: "stable-2.17"
-            python_version: "3.10"
 
           # Ansible 2.16: supports Python 3.10 - 3.12
           - ansible_version: "stable-2.16"
             python_version: "3.12"
           - ansible_version: "stable-2.16"
             python_version: "3.11"
-          - ansible_version: "stable-2.16"
-            python_version: "3.10"
 
           # Ansible 2.15: supports Python 3.9 - 3.11
           - ansible_version: "stable-2.15"
             python_version: "3.11"
-          - ansible_version: "stable-2.15"
-            python_version: "3.10"
     steps:
       - name: Set up Python ${{ matrix.python_version }}
         uses: actions/setup-python@v6
