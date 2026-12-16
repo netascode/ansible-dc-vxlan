@@ -62,6 +62,20 @@ import re
 display = Display()
 
 
+def _response_status(response):
+    """
+    RETURN_CODE / METHOD / MESSAGE of an NDFC response for log lines.
+
+    DATA is left out: it can echo deployed configuration, including secrets.
+    The full deployment history is available in Nexus Dashboard.
+    """
+    if not isinstance(response, dict):
+        return f"unexpected response type {type(response).__name__}"
+    return ", ".join(
+        f"{key}={response.get(key)}" for key in ('RETURN_CODE', 'METHOD', 'MESSAGE') if key in response
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Multisite Fabric Types — Used for child fabric type classification
 # ═══════════════════════════════════════════════════════════════════════════
@@ -331,7 +345,7 @@ class FabricDeployManager:
                 f"config_save → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] config_save failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] config_save failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -360,7 +374,7 @@ class FabricDeployManager:
                 f"fabric_deploy → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] fabric_deploy failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] fabric_deploy failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -459,7 +473,7 @@ class FabricDeployManager:
         response = self._send_request("POST", self.paths.switch_deploy(serial_list))
         display.display(
             f"DEPLOY [{self.fabric_name}] "
-            f"switch_deploy response: {response}",
+            f"switch_deploy response: {_response_status(response)}",
             color='blue',
         )
         elapsed = monotonic() - step_start
@@ -470,7 +484,7 @@ class FabricDeployManager:
                 f"switch_deploy → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] switch_deploy failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] switch_deploy failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -496,7 +510,7 @@ class FabricDeployManager:
                 f"fabric_history_get → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] fabric_history_get failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] fabric_history_get failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -585,12 +599,13 @@ class ActionModule(ActionBase):
         return results
 
     def _redact_failure_results(self, results, task_vars):
-        """Redact env_var_* values and sensitive NDFC keys from failed deploy output."""
-        secret_manager = SecretManager(
-            task_vars=task_vars,
-            data_model=self._task.args.get("data_model"),
-            scan_environment=True,
-        )
+        """
+        Mask secrets in a failed deploy result (msg, fabric_history) before it
+        reaches Ansible: values of the env_var_ tokens referenced in the data
+        model, and values under known NDFC secret keys. Runs only on failure.
+        """
+        secret_manager = SecretManager()
+        secret_manager.register_env_tokens_in(self._task.args.get("data_model"))
         secret_manager.register_sensitive_nvpairs(results)
         return secret_manager.redact(results)
 

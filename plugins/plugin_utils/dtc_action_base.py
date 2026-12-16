@@ -36,7 +36,6 @@ __metaclass__ = type
 
 from abc import abstractmethod
 
-from ansible.module_utils.parsing.convert_bool import boolean
 from ansible.plugins.action import ActionBase
 from ansible.utils.display import Display
 
@@ -48,6 +47,10 @@ from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.ndfc_executor i
 )
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.secret_manager import (
     SecretManager,
+)
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import (
+    MISSING,
+    to_bool,
 )
 
 display = Display()
@@ -119,22 +122,16 @@ class DtcPipelineActionBase(ActionBase):
                 )
 
         # By default Ansible gets a short summary per step. The full module
-        # output (and the full multisite child-fabric data) is returned only
-        # when the user asks for it, because it echoes resolved secrets.
-        debug_output = boolean(params.get('debug_module_output', False), strict=False)
-
-        secret_manager = SecretManager(
-            task_vars=task_vars,
-            data_model=params.get('data_model'),
-            templar=self._templar,
-            scan_environment=debug_output,
+        # output is returned only when the user asks for it (lab use), masked.
+        debug_output = to_bool(
+            params.get('debug_module_output', MISSING), 'debug_module_output', False
         )
+
+        secret_manager = SecretManager()
         msite_summary = None
 
         try:
-            executor = NdfcModuleExecutor(
-                self, task_vars, tmp, secret_manager=secret_manager
-            )
+            executor = NdfcModuleExecutor(self, task_vars, secret_manager, tmp=tmp)
             runner = self._create_runner(params, executor, task_vars)
             result = runner.run_pipeline()
 
@@ -151,8 +148,6 @@ class DtcPipelineActionBase(ActionBase):
             msite_summary = self._summarize_msite_data(result.get('msite_data'))
             if debug_output:
                 results['results'] = step_results
-                if result.get('msite_data') is not None:
-                    results['msite_data_debug'] = result['msite_data']
             else:
                 results['results'] = [self._summarize_step(r) for r in step_results]
 

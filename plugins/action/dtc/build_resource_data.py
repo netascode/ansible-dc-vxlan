@@ -678,8 +678,11 @@ class ResourceDataBuilder:
         Execute a post-hook after template rendering and data loading.
 
         Currently supports:
-          - get_credentials: Retrieve NDFC device credentials and update
-            inventory config.
+          - get_credentials: Check that the switch credentials can be read, so
+            a missing password fails here, before any controller change. The
+            credentials themselves are added later, right before dcnm_inventory
+            runs (PipelineRunnerBase._with_switch_credentials), so they never
+            reach resource_data, set_fact facts or the task output.
 
         Args:
             hook_name: Name of the hook to execute.
@@ -692,15 +695,13 @@ class ResourceDataBuilder:
         if hook_name == 'get_credentials':
             result = self._run_action_plugin(
                 "cisco.nac_dc_vxlan.common.get_credentials",
-                {
-                    "inv_list": data,
-                    "data_model": self.data_model,
-                    "resolve_credentials": False,
-                },
+                {"inv_list": data, "data_model": self.data_model},
             )
             if result.get('retrieve_failed'):
-                raise RuntimeError(f"Credential retrieval failed: {result}")
-            return result
+                raise RuntimeError(
+                    f"Credential retrieval failed: {result.get('msg', 'unknown error')}"
+                )
+            return None
 
         display.warning(f"Unknown post-hook: {hook_name}")
         return None

@@ -96,11 +96,6 @@ class ActionModule(ActionBase):
         results['retrieve_failed'] = False
 
         data_model = self._task.args.get('data_model')
-        # When False (used by build_resource_data), passwords and env_var_*
-        # references are emitted as JIT tokens (__nac_cred__:* / env_var_*)
-        # resolved right before dcnm_inventory executes, keeping plaintext
-        # credentials out of resource_data, set_fact facts, and Ansible logs.
-        resolve_credentials = self._task.args.get('resolve_credentials', True)
 
         key_username = 'ndfc_switch_username'
         key_password = 'ndfc_switch_password'
@@ -139,24 +134,18 @@ class ActionModule(ActionBase):
                 # Handle env_var_ prefix for switch-specific username
                 if switch_username.startswith('env_var_'):
                     env_var_name = switch_username
-                    resolved_user = self._get_credentials_from_env(env_var_name)
-                    if resolved_user == 'not_set':
+                    switch_username = self._get_credentials_from_env(env_var_name)
+                    if switch_username == 'not_set':
                         display.vv(f"Environment variable '{env_var_name}' not found for device {device_ip}. Using group_vars username.")
                         switch_username = username
-                    elif resolve_credentials:
-                        switch_username = resolved_user
 
                 # Handle env_var_ prefix for switch-specific password
                 if switch_password.startswith('env_var_'):
                     env_var_name = switch_password
-                    resolved_pass = self._get_credentials_from_env(env_var_name)
-                    if resolved_pass == 'not_set':
+                    switch_password = self._get_credentials_from_env(env_var_name)
+                    if switch_password == 'not_set':
                         display.vv(f"Environment variable '{env_var_name}' not found for device {device_ip}. Using group_vars password.")
-                        switch_password = password if resolve_credentials else f"__nac_cred__:hostvar:{key_password}"
-                    elif resolve_credentials:
-                        switch_password = resolved_pass
-                elif not resolve_credentials:
-                    switch_password = f"__nac_cred__:switch:password:{device_ip}"
+                        switch_password = password
 
                 # Use individual credentials
                 new_device['user_name'] = switch_username
@@ -165,7 +154,7 @@ class ActionModule(ActionBase):
             else:
                 # Use default group_vars credentials
                 new_device['user_name'] = username
-                new_device['password'] = password if resolve_credentials else f"__nac_cred__:hostvar:{key_password}"
+                new_device['password'] = password
                 display.vvv(f"No individual credentials found in model data for device {device_ip}. Using group_vars credentials.")
 
             # Discovery credential logic for POAP
@@ -184,28 +173,18 @@ class ActionModule(ActionBase):
                     # Handle env_var_ prefix for switch-specific username
                     if poap_discovery_username.startswith('env_var_'):
                         env_var_name = poap_discovery_username
-                        resolved_disc_user = self._get_credentials_from_env(env_var_name)
-                        if resolved_disc_user == 'not_set':
+                        poap_discovery_username = self._get_credentials_from_env(env_var_name)
+                        if poap_discovery_username == 'not_set':
                             display.vv(f"Environment variable '{env_var_name}' not found for device {device_ip}. Using group_vars username.")
                             poap_discovery_username = global_discovery_username
-                        elif resolve_credentials:
-                            poap_discovery_username = resolved_disc_user
 
                     # Handle env_var_ prefix for switch-specific password
                     if poap_discovery_password.startswith('env_var_'):
                         env_var_name = poap_discovery_password
-                        resolved_disc_pass = self._get_credentials_from_env(env_var_name)
-                        if resolved_disc_pass == 'not_set':
+                        poap_discovery_password = self._get_credentials_from_env(env_var_name)
+                        if poap_discovery_password == 'not_set':
                             display.vv(f"Environment variable '{env_var_name}' not found for device {device_ip}. Using group_vars password.")
-                            poap_discovery_password = (
-                                global_discovery_password
-                                if resolve_credentials
-                                else f"__nac_cred__:hostvar:{key_discovery_password}"
-                            )
-                        elif resolve_credentials:
-                            poap_discovery_password = resolved_disc_pass
-                    elif not resolve_credentials and poap_discovery_password != '':
-                        poap_discovery_password = f"__nac_cred__:switch:discovery_password:{device_ip}"
+                            poap_discovery_password = global_discovery_password
 
                     if poap_discovery_username == '' or poap_discovery_password == '':
                         results['msg'] = (f"Individual discovery credentials incomplete for device {device_ip}. Using group_vars discovery credentials.")
@@ -224,11 +203,7 @@ class ActionModule(ActionBase):
                         results['msg'] = (f"Discovery credentials incomplete for device {device_ip}. Ensure global discovery credentials are set.")
                         return results
                     new_device['poap'][0]['discovery_username'] = global_discovery_username
-                    new_device['poap'][0]['discovery_password'] = (
-                        global_discovery_password
-                        if resolve_credentials
-                        else f"__nac_cred__:hostvar:{key_discovery_password}"
-                    )
+                    new_device['poap'][0]['discovery_password'] = global_discovery_password
                     display.vvv(f"Using group_vars discovery credentials from model data for device {device_ip}")
 
         results['updated_inv_list'] = updated_inv_list

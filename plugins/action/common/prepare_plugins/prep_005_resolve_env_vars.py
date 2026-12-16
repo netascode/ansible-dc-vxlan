@@ -65,74 +65,48 @@ def resolve_env_var_token(token, path):
     return resolved
 
 
-def resolve_env_vars_in_string_with_values(value, path):
+def resolve_env_vars(value, path=''):
     """
-    Resolve env_var_ tokens in a plain string and return the resolved values.
+    Resolve env_var_ tokens in one string and return ``(new_value, secrets)``.
 
-    Returns:
-        (new_value, resolved_values)
+    ``secrets`` lists every resolved value, so callers (SecretManager) can
+    register them for masking. The caller's data is never changed.
+
+    JSON-aware: a JSON-encoded string carrying tokens (e.g. a prep_006 policy
+    nvPair) is decoded, its string leaves are resolved, and it is re-encoded
+    with prep_006's compact separators, so quotes, backslashes or newlines in
+    a secret cannot corrupt the JSON. Other strings get plain substitution.
+    Fails closed: an unset variable raises UnresolvedEnvVarError.
     """
-    resolved_values = []
+    secrets = []
 
-    def replace_match(match):
-        token = match.group(0)
-        replacement = resolve_env_var_token(token, path)
-        if replacement:
-            resolved_values.append(replacement)
-        return replacement
-
-    new_value = ENV_VAR_PATTERN.sub(replace_match, value)
-    return new_value, resolved_values
-
-
-def _resolve_decoded_json_with_values(data, path, resolved_values):
-    """In-place resolution on a freshly decoded JSON object, recording resolved values."""
-    if isinstance(data, dict):
-        for key, value in data.items():
-            current_path = f"{path}.{key}" if path else key
-            if isinstance(value, str) and ENV_VAR_PREFIX in value:
-                new_val, vals = resolve_env_vars_in_value_pure(value, current_path)
-                data[key] = new_val
-                resolved_values.extend(vals)
-            elif isinstance(value, (dict, list)):
-                _resolve_decoded_json_with_values(value, current_path, resolved_values)
-    elif isinstance(data, list):
-        for index, item in enumerate(data):
-            current_path = f"{path}[{index}]"
-            if isinstance(item, str) and ENV_VAR_PREFIX in item:
-                new_val, vals = resolve_env_vars_in_value_pure(item, current_path)
-                data[index] = new_val
-                resolved_values.extend(vals)
-            elif isinstance(item, (dict, list)):
-                _resolve_decoded_json_with_values(item, current_path, resolved_values)
-
-
-def resolve_env_vars_in_value_pure(value, path=''):
-    """
-    Resolve env_var_ tokens in a single string value without mutating caller data,
-    returning every resolved secret value so callers (e.g. SecretManager) can
-    register them for output redaction.
-
-    JSON-aware: if ``value`` is a JSON-encoded string carrying env_var_ tokens
-    (e.g. a prep_006-encoded policy nvPair), decodes it, resolves tokens in the
-    decoded scalar leaves, and re-serializes with compact separators (``(",", ":")``)
-    so quotes/backslashes/newlines cannot corrupt the JSON structure.
-
-    Returns:
-        (new_value, resolved_values)
-    """
-    stripped = value.strip()
-    if stripped[:1] in ('{', '['):
+    if value.strip()[:1] in ('{', '['):
         try:
             decoded = json.loads(value)
         except (ValueError, TypeError):
             decoded = None
         if decoded is not None:
-            resolved_values = []
-            _resolve_decoded_json_with_values(decoded, path, resolved_values)
-            return json.dumps(decoded, separators=(",", ":")), resolved_values
+            def walk(node):
+                if isinstance(node, str):
+                    if ENV_VAR_PREFIX not in node:
+                        return node
+                    new_node, found = resolve_env_vars(node, path)
+                    secrets.extend(found)
+                    return new_node
+                if isinstance(node, dict):
+                    return {k: walk(v) for k, v in node.items()}
+                if isinstance(node, list):
+                    return [walk(v) for v in node]
+                return node
+            return json.dumps(walk(decoded), separators=(",", ":")), secrets
 
-    return resolve_env_vars_in_string_with_values(value, path)
+    def replace_match(match):
+        resolved = resolve_env_var_token(match.group(0), path)
+        if resolved:
+            secrets.append(resolved)
+        return resolved
+
+    return ENV_VAR_PATTERN.sub(replace_match, value), secrets
 
 
 def validate_env_vars_recursive(data, path='', missing=None, validated=None):

@@ -148,8 +148,12 @@ This pattern works in any freeform field (`aaa_freeform`, `banner_freeform`, `bo
 
 * `env_var_` tokens remain unresolved in rendered payload files, `resource_data` facts, and temporary cache files. They are resolved just before each Nexus Dashboard call, on a temporary copy.
 
+* Switch credentials (`ndfc_switch_password`, per-switch `management.password`, POAP discovery passwords) are not stored in `resource_data`. They are read when the inventory is built, to fail early if one is missing, and added to the inventory again only right before `dcnm_inventory` runs, which masks the password itself.
+
 * The create and remove tasks return a short summary per step (resource, status, changed, item count, and the error message if a step fails) plus the switch names, serial numbers and roles that the deploy stage needs. Full module output is not returned, so resolved values and secrets echoed by Nexus Dashboard do not reach the Ansible output or log. Known secret values in error messages are masked (`********`).
 
-* For troubleshooting, set `nac_debug_module_output: true` to get the full module output of the create and remove tasks. Known secret values are masked in it, but values shorter than 4 characters cannot be masked. Use it only with test secrets.
+* A failed deploy returns its error and the latest deployment history with the values of the `env_var_` tokens used in the data model, and known Nexus Dashboard secret fields, masked. Deploy log lines show only the response status; see the deployment history in Nexus Dashboard for full details.
+
+* For troubleshooting, set `nac_debug_module_output: true` to get the full module output of the create and remove tasks. Known secret values are masked in it, but values shorter than 4 characters cannot be masked. Use it only with test secrets. Multisite child-fabric data is not included.
 
 * Standalone `cisco.dcnm` module debug logging, and custom roles that call `dcnm_rest` or `set_fact` without `no_log: true`, are outside this protection and can still log secrets.

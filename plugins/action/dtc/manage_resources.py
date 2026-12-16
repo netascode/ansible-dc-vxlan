@@ -605,11 +605,7 @@ class ResourceManager(PipelineRunnerBase):
         # transiently for comparison only; keep tokenized items in module_data.
         for key, val in desired_vars.items():
             ctrl_val = ctrl_nv.get(key)
-            desired_val = (
-                self.secret_manager.resolve_value(val, path=f"{desc}.{key}")
-                if self.secret_manager is not None and isinstance(val, str)
-                else val
-            )
+            desired_val = self.secret_manager.resolve_value(val, path=f"{desc}.{key}")
             if ctrl_val is None or str(desired_val).strip() != str(ctrl_val).strip():
                 # Log only the differing key and presence, never the values:
                 # policy_vars can hold resolved env_var_ secrets.

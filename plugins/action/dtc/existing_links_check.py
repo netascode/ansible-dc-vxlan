@@ -29,7 +29,7 @@ from ansible.plugins.action import ActionBase
 
 from ansible_collections.cisco.nac_dc_vxlan.plugins.action.common.prepare_plugins.prep_005_resolve_env_vars import (
     ENV_VAR_PREFIX,
-    resolve_env_vars_in_value_pure,
+    resolve_env_vars,
 )
 
 display = Display()
@@ -86,7 +86,7 @@ class ActionModule(ActionBase):
                     # Desired data stays tokenized (env_var_*) while the controller
                     # holds the resolved value: resolve a local copy for this
                     # comparison only, so unchanged links stay idempotent.
-                    desired_val = resolve_env_vars_in_value_pure(
+                    desired_val = resolve_env_vars(
                         desired_val, f"{src}:{src_if}.{pkey}"
                     )[0].strip()
                 ctrl_val = str(nv.get(nv_key, '')).strip()

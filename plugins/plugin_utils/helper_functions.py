@@ -44,7 +44,7 @@ DELETE_MODE_FLAGS = (
     'vpc_delete_mode',
     'vrf_delete_mode',
 )
-CONTROL_FLAGS = ('force_run_all', 'stage_remove') + DELETE_MODE_FLAGS
+CONTROL_FLAGS = ('force_run_all', 'stage_remove', 'nac_debug_module_output') + DELETE_MODE_FLAGS
 
 MISSING = object()
 # Same accepted values as Ansible's Jinja '| bool' filter so plugins and role conditions agree.

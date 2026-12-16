@@ -60,16 +60,16 @@ class NdfcModuleExecutor:
         'cisco.dcnm.dcnm_fabric_group',
     })
 
-    def __init__(self, action_module, task_vars, tmp=None, secret_manager=None):
+    def __init__(self, action_module, task_vars, secret_manager, tmp=None):
         """
         Initialize the executor.
 
         Args:
             action_module: Reference to the ActionModule instance for _execute_module.
             task_vars: Ansible task variables.
-            tmp: Temporary directory (Ansible internal).
-            secret_manager: Optional SecretManager for JIT token resolution and
+            secret_manager: SecretManager for JIT env_var_ resolution and for
                 tracking controller-echoed fabric secrets.
+            tmp: Temporary directory (Ansible internal).
         """
         self.action_module = action_module
         self.task_vars = task_vars
@@ -101,13 +101,10 @@ class NdfcModuleExecutor:
         Returns:
             Module result dict.
         """
-        # Strip omit placeholders and resolve env_var_* / __nac_cred__:* tokens
-        # just-in-time in a single tree traversal. The resolved copy lives only
-        # on this call stack and is never written back into resource_data.
-        if self.secret_manager is not None:
-            config = self.secret_manager.prepare_and_resolve(config)
-        else:
-            config = self._remove_omit_placeholders(config)
+        # Strip omit placeholders and resolve env_var_* tokens just in time in
+        # a single tree traversal. The resolved copy lives only on this call
+        # stack and is never written back into resource_data.
+        config = self.secret_manager.prepare_and_resolve(config, context=module_name)
 
         module_args = {
             'state': state,
@@ -131,7 +128,7 @@ class NdfcModuleExecutor:
                 # Capability off: NaC must omit patch_version AND strip ipv4_acl_in
                 # from every outgoing record — including previous records forwarded
                 # for selective deletion (diff.removed), which may still carry it.
-                # config here is already a fresh copy (_remove_omit_placeholders),
+                # config here is already a fresh copy (prepare_and_resolve),
                 # so sanitizing it does not mutate the saved model or diff records.
                 module_args['config'] = self._strip_network_ipv4_acl_in(module_args['config'])
 
@@ -148,7 +145,7 @@ class NdfcModuleExecutor:
                 tmp=self.tmp,
             )
 
-        if self.secret_manager is not None and module_name in self.FABRIC_MODULES:
+        if module_name in self.FABRIC_MODULES:
             self.secret_manager.register_sensitive_nvpairs(result)
 
         return result
@@ -163,23 +160,20 @@ class NdfcModuleExecutor:
             json_data: Optional JSON string for request body (POST/PUT).
 
         Returns:
-            Module result dict (unredacted for internal callers; redacted at
-            the action-plugin egress boundary).
+            Module result dict (unredacted for internal callers; only a masked
+            summary leaves the action plugin).
         """
         module_args = {"method": method, "path": path}
         if json_data is not None:
-            if self.secret_manager is not None and isinstance(json_data, str):
+            if isinstance(json_data, str):
                 json_data = self.secret_manager.resolve_value(json_data, path=path)
             module_args["json_data"] = json_data
-        result = self.action_module._execute_module(
+        return self.action_module._execute_module(
             module_name="cisco.dcnm.dcnm_rest",
             module_args=module_args,
             task_vars=self.task_vars,
             tmp=self.tmp,
         )
-        if self.secret_manager is not None and '/control/fabrics/' in path:
-            self.secret_manager.register_sensitive_nvpairs(result)
-        return result
 
     def execute_plugin(self, module_name, module_args):
         """

@@ -187,7 +187,6 @@ remove_resources:
     - resource_name: inventory_no_bootstrap
       module: dcnm_inventory
       state: overridden
-      data_key_full_run: module_data
       change_flag_guard: changes_detected_inventory
       delete_mode_guard: inventory_delete_mode
       tag: rr_manage_switches
@@ -272,7 +271,6 @@ remove_resources:
     - resource_name: inventory_no_bootstrap
       module: dcnm_inventory
       state: overridden
-      data_key_full_run: module_data
       change_flag_guard: changes_detected_inventory
       delete_mode_guard: inventory_delete_mode
       tag: rr_manage_switches
@@ -309,7 +307,6 @@ remove_resources:
     - resource_name: inventory_no_bootstrap
       module: dcnm_inventory
       state: overridden
-      data_key_full_run: module_data
       change_flag_guard: changes_detected_inventory
       delete_mode_guard: inventory_delete_mode
       tag: rr_manage_switches
@@ -364,7 +361,6 @@ remove_resources:
     - resource_name: inventory_no_bootstrap
       module: dcnm_inventory
       state: overridden
-      data_key_full_run: module_data
       change_flag_guard: changes_detected_inventory
       delete_mode_guard: inventory_delete_mode
       tag: rr_manage_switches

@@ -20,18 +20,21 @@
 # SPDX-License-Identifier: MIT
 
 """
-Secret Manager — Just-In-Time (JIT) secret resolution and value masking
+Secret Manager — Just-In-Time (JIT) env_var_ resolution and value masking
 for DTC pipeline plugins.
 
 How secrets are kept out of Ansible output:
-  1. Data stays tokenized (``env_var_*`` and ``__nac_cred__:*``) inside
-     ``resource_data``, ``set_fact`` facts, rendered files, and disk caches.
-  2. Tokens are resolved on a temporary copy right before each module/REST
-     call (merged into the omit-placeholder walk).
+  1. Data stays tokenized (``env_var_*``) inside ``resource_data``,
+     ``set_fact`` facts, rendered files, and disk caches.
+  2. NdfcModuleExecutor resolves tokens on a temporary copy right before each
+     module/REST call (merged into the omit-placeholder walk).
   3. The create/remove action plugins return only a short summary per step
      (see dtc_action_base). ``redact()`` masks known secret values in that
      summary (error messages included) and, when ``debug_module_output`` is
      enabled, in the full module output.
+
+Switch credentials are not resolved here: PipelineRunnerBase adds them right
+before dcnm_inventory runs and registers them for masking.
 """
 
 from __future__ import absolute_import, division, print_function
@@ -41,20 +44,19 @@ __metaclass__ = type
 import json
 import os
 import re
-from collections.abc import Mapping
 
 from ansible.utils.display import Display
 
 from ansible_collections.cisco.nac_dc_vxlan.plugins.action.common.prepare_plugins.prep_005_resolve_env_vars import (
+    ENV_VAR_PATTERN,
     ENV_VAR_PREFIX,
-    resolve_env_vars_in_value_pure,
+    resolve_env_vars,
 )
 
 display = Display()
 
 MASK = '********'
 OMIT_PLACEHOLDER = '__omit_place_holder__'
-CRED_TOKEN_PREFIX = '__nac_cred__:'
 MIN_VALUE_REDACT_LEN = 4
 
 # Known NDFC fabric / policy nvPair keys that carry credentials echoed back
@@ -142,32 +144,11 @@ class SecretManager:
     Per-action-run JIT secret resolver and value-based egress redactor.
     """
 
-    def __init__(self, task_vars=None, data_model=None, templar=None, scan_environment=False):
-        self._task_vars = task_vars or {}
-        self._data_model = data_model or {}
-        self._templar = templar
+    def __init__(self):
         self._secrets = set()
-        self._short_secret_seen = False
         self._short_secret_warned = False
         self._rx = None
         self._dirty = False
-        self._switch_cred_index = None
-        if scan_environment:
-            self._register_env_var_secrets()
-
-    def _register_env_var_secrets(self):
-        """
-        Register every ``env_var_*`` value present in the process environment.
-
-        Only used when full module output is requested (debug mode). The full
-        output can contain secrets this host never resolved itself, e.g. a child
-        fabric's ``AAA_SERVER_CONF`` echoed to the parent MSD/MCFG host by
-        ``_prepare_msite_data``. In the default summary mode that data is not
-        returned, so the scan (and the larger list of values to match) is skipped.
-        """
-        for env_key, env_val in os.environ.items():
-            if env_key.startswith(ENV_VAR_PREFIX) and env_val:
-                self.register(env_val)
 
     # ══════════════════════════════════════════════════════════════════════════
     # Registration
@@ -186,7 +167,6 @@ class SecretManager:
             return
 
         if len(value) < MIN_VALUE_REDACT_LEN:
-            self._short_secret_seen = True
             if not self._short_secret_warned:
                 self._short_secret_warned = True
                 display.warning(
@@ -211,6 +191,23 @@ class SecretManager:
 
         if added:
             self._dirty = True
+
+    def register_env_tokens_in(self, data):
+        """
+        Register the value of every ``env_var_*`` token referenced in ``data``
+        (e.g. the data model). Used where nothing was resolved in this run but
+        output may still echo those secrets (deploy failure history). Unlike
+        a scan of the whole environment, unrelated env values are not masked.
+        """
+        if isinstance(data, str):
+            for token in ENV_VAR_PATTERN.findall(data):
+                self.register(os.getenv(token))
+        elif isinstance(data, dict):
+            for value in data.values():
+                self.register_env_tokens_in(value)
+        elif isinstance(data, list):
+            for item in data:
+                self.register_env_tokens_in(item)
 
     def register_sensitive_nvpairs(self, obj):
         """
@@ -237,169 +234,61 @@ class SecretManager:
     # JIT Resolution
     # ══════════════════════════════════════════════════════════════════════════
 
-    def _build_switch_cred_index(self):
-        """Lazily index per-switch credentials from data_model by management IP."""
-        index = {}
-        switches = (
-            self._data_model.get('vxlan', {})
-            .get('topology', {})
-            .get('switches', [])
-        )
-        for sw in switches or []:
-            mgmt = sw.get('management') or {}
-            poap = sw.get('poap') or {}
-            entry = {
-                'password': mgmt.get('password', ''),
-                'discovery_password': poap.get('discovery_password', ''),
-            }
-            for ip_key in ('management_ipv4_address', 'management_ipv6_address'):
-                ip_val = mgmt.get(ip_key)
-                if ip_val:
-                    index[ip_val] = entry
-        self._switch_cred_index = index
-        return index
-
-    def _resolve_cred_token(self, token):
-        """
-        Resolve a ``__nac_cred__:*`` placeholder emitted by ``get_credentials``
-        when running in JIT mode (``resolve_credentials=False``).
-
-        Supported formats:
-          - ``__nac_cred__:hostvar:<var_name>``
-          - ``__nac_cred__:switch:<field>:<seed_ip>``
-        """
-        spec = token[len(CRED_TOKEN_PREFIX):]
-        parts = spec.split(':', 2)
-        kind = parts[0]
-
-        if kind == 'hostvar' and len(parts) == 2:
-            var_name = parts[1]
-            resolved = self._lookup_hostvar(var_name)
-            if ENV_VAR_PREFIX in resolved:
-                resolved = self.resolve_value(resolved, path=var_name)
-            else:
-                self.register(resolved)
-            return resolved
-
-        if kind == 'switch' and len(parts) == 3:
-            field, seed_ip = parts[1], parts[2]
-            index = (
-                self._switch_cred_index
-                if self._switch_cred_index is not None
-                else self._build_switch_cred_index()
-            )
-            resolved = index.get(seed_ip, {}).get(field, '')
-            if isinstance(resolved, str) and ENV_VAR_PREFIX in resolved:
-                resolved = self.resolve_value(resolved, path=f"{seed_ip}.{field}")
-            else:
-                self.register(resolved)
-            return resolved
-
-        return token
-
-    def _lookup_hostvar(self, var_name):
-        """
-        Read a host variable the same way ``get_credentials`` reads it.
-
-        ``task_vars['hostvars']`` is Ansible's HostVars mapping (not a dict).
-        Reading through it renders Jinja expressions such as env lookups and
-        decrypts vault values. The raw ``task_vars`` value is only a fallback,
-        templated here if it still holds a Jinja expression.
-        """
-        host_name = self._task_vars.get('inventory_hostname', '')
-        hostvars = self._task_vars.get('hostvars')
-        value = ''
-        if isinstance(hostvars, Mapping):
-            try:
-                value = hostvars[host_name].get(var_name, '')
-            except (KeyError, TypeError, AttributeError):
-                value = ''
-        if value in ('', None):
-            value = self._task_vars.get(var_name, '')
-            if isinstance(value, str) and '{{' in value and self._templar is not None:
-                value = self._templar.template(value)
-        if value is None:
-            return ''
-        if not isinstance(value, str):
-            # e.g. a vault-encrypted value: str() returns the decrypted text
-            value = str(value)
-        return value
-
     def resolve_value(self, value, path=''):
         """
-        Resolve ``env_var_*`` or ``__nac_cred__:*`` in a single scalar string
-        and register every resolved secret value for egress redaction.
+        Resolve ``env_var_*`` tokens in a single scalar string and register
+        every resolved secret value for egress masking.
         """
-        if not isinstance(value, str):
+        if not isinstance(value, str) or ENV_VAR_PREFIX not in value:
             return value
-
-        if value.startswith(CRED_TOKEN_PREFIX):
-            return self._resolve_cred_token(value)
-
-        if ENV_VAR_PREFIX not in value:
-            return value
-
-        resolved, secrets = resolve_env_vars_in_value_pure(value, path)
+        resolved, secrets = resolve_env_vars(value, path)
         for secret in secrets:
             self.register(secret)
         return resolved
 
-    def prepare_and_resolve(self, data):
+    def prepare_and_resolve(self, data, context=''):
         """
         Single-pass preparation for module invocation: strips
-        ``__omit_place_holder__`` entries AND resolves ``env_var_*`` /
-        ``__nac_cred__:*`` tokens just in time.
+        ``__omit_place_holder__`` dict entries AND resolves ``env_var_*``
+        tokens just in time.
 
-        Returns a freshly constructed structure so downstream modules/action
-        plugins can never mutate the tokenized ``resource_data`` in memory.
+        Returns a freshly built structure, so modules and action plugins can
+        never change the tokenized ``resource_data``. ``context`` (e.g. the
+        module name) is used only in the error for an unset variable; validate
+        has already reported the data-model path of every token.
         """
         env_prefix = ENV_VAR_PREFIX
-        cred_prefix = CRED_TOKEN_PREFIX
         omit = OMIT_PLACEHOLDER
         resolve_val = self.resolve_value
 
-        def _walk(obj, cur_path):
+        def _walk(obj):
             if isinstance(obj, dict):
                 cleaned = {}
                 for key, value in obj.items():
                     if isinstance(value, str):
                         if omit in value:
                             continue
-                        if env_prefix in value or value.startswith(cred_prefix):
-                            next_path = f"{cur_path}.{key}" if cur_path else str(key)
-                            cleaned[key] = resolve_val(value, next_path)
-                        else:
-                            cleaned[key] = value
+                        cleaned[key] = resolve_val(value, context) if env_prefix in value else value
                     elif isinstance(value, (dict, list)):
-                        next_path = f"{cur_path}.{key}" if cur_path else str(key)
-                        cleaned[key] = _walk(value, next_path)
+                        cleaned[key] = _walk(value)
                     else:
                         cleaned[key] = value
                 return cleaned
-
             if isinstance(obj, list):
-                out = []
-                for idx, item in enumerate(obj):
-                    if isinstance(item, str):
-                        if env_prefix in item or item.startswith(cred_prefix):
-                            out.append(resolve_val(item, f"{cur_path}[{idx}]"))
-                        else:
-                            out.append(item)
-                    elif isinstance(item, (dict, list)):
-                        out.append(_walk(item, f"{cur_path}[{idx}]"))
-                    else:
-                        out.append(item)
-                return out
-
-            if isinstance(obj, str):
-                if env_prefix in obj or obj.startswith(cred_prefix):
-                    return resolve_val(obj, cur_path)
+                return [
+                    (resolve_val(item, context) if env_prefix in item else item)
+                    if isinstance(item, str)
+                    else (_walk(item) if isinstance(item, (dict, list)) else item)
+                    for item in obj
+                ]
+            if isinstance(obj, str) and env_prefix in obj:
+                return resolve_val(obj, context)
             return obj
 
-        return _walk(data, '')
+        return _walk(data)
 
     # ══════════════════════════════════════════════════════════════════════════
-    # Egress Redaction (Copy-on-Write, Single Compiled Regex)
+    # Egress Redaction
     # ══════════════════════════════════════════════════════════════════════════
 
     def _get_regex(self):
@@ -413,19 +302,13 @@ class SecretManager:
 
     def redact(self, obj):
         """
-        Return ``obj`` with every registered secret value replaced by ``MASK``,
-        and every value stored under a known NDFC secret key masked.
+        Return a copy of ``obj`` with every registered secret value replaced by
+        ``MASK``, and every value stored under a known NDFC secret key masked.
 
         Used on what the action plugins return to Ansible: the short summary
-        by default, the full module output in debug mode.
-
-          - Returns ``obj`` untouched when no secret was resolved or observed.
-          - Copy-on-write: subtrees without matches are returned as-is.
-          - One regex scan per string (dict keys included).
+        by default, the full module output in debug mode. Dict keys are never
+        changed. One regex scan per string, using the prefix-tree matcher.
         """
-        if not self._secrets and not self._short_secret_seen:
-            return obj
-
         rx = self._get_regex()
         sensitive_keys = SENSITIVE_NVPAIR_KEYS
         env_prefix = ENV_VAR_PREFIX
@@ -433,57 +316,19 @@ class SecretManager:
 
         def _redact(node):
             if isinstance(node, str):
-                if rx is not None and rx.search(node):
-                    return rx.sub(mask, node)
-                return node
-
+                return rx.sub(mask, node) if rx is not None and rx.search(node) else node
             if isinstance(node, dict):
-                changed = False
-                new_dict = None
-                for key, val in node.items():
-                    new_key = key
-                    if rx is not None and isinstance(key, str) and rx.search(key):
-                        new_key = rx.sub(mask, key)
-
-                    if (
-                        key in sensitive_keys
-                        and isinstance(val, str)
-                        and val
+                return {
+                    key: (
+                        mask
+                        if key in sensitive_keys and isinstance(val, str) and val
                         and not val.startswith(env_prefix)
-                        and val != mask
-                    ):
-                        new_val = mask
-                    else:
-                        new_val = _redact(val)
-
-                    if new_key is not key or new_val is not val:
-                        if not changed:
-                            changed = True
-                            new_dict = {}
-                            for prev_k, prev_v in node.items():
-                                if prev_k == key:
-                                    break
-                                new_dict[prev_k] = prev_v
-                        new_dict[new_key] = new_val
-                    elif changed:
-                        new_dict[new_key] = new_val
-
-                return new_dict if changed else node
-
+                        else _redact(val)
+                    )
+                    for key, val in node.items()
+                }
             if isinstance(node, list):
-                changed = False
-                new_list = None
-                for idx, item in enumerate(node):
-                    new_item = _redact(item)
-                    if new_item is not item:
-                        if not changed:
-                            changed = True
-                            new_list = list(node[:idx])
-                        new_list.append(new_item)
-                    elif changed:
-                        new_list.append(new_item)
-                return new_list if changed else node
-
+                return [_redact(item) for item in node]
             return node
 
         return _redact(obj)
