@@ -38,6 +38,7 @@ else:
 
 import re
 import yaml
+from io import BytesIO
 from pathlib import Path
 
 
@@ -96,19 +97,33 @@ def _invalid_root_kind(path):
     return None
 
 
+def _has_merge_key(path):
+    # A merge key can be written as <<, as an escaped "\u003c\u003c", or with the !!merge tag.
+    # Cheap pre-filter on the raw bytes; the parser runs only on files that could contain one.
+    try:
+        with open(path, 'rb') as stream:
+            data = stream.read()
+    except OSError:
+        return False
+    if b'<<' not in data and b'merge' not in data and b'\\' not in data:
+        return False
+    try:
+        for event in yaml.parse(BytesIO(data)):
+            if isinstance(event, yaml.ScalarEvent) and (event.value == '<<' or event.tag == 'tag:yaml.org,2002:merge'):
+                return True
+    except yaml.YAMLError:
+        return True  # let the strict loader report the file
+    return False
+
+
 def _check_model_files(model_files):
     for model_file in model_files:
         kind = _invalid_root_kind(model_file)
         if kind:
             raise ModelFileError(["Model file root is a {0}, not a mapping: '{1}'.".format(kind, model_file),
                                   "Model file not loaded: '{0}'.".format(model_file)])
-        # The C parser accepts a repeated key next to a << merge: reload such a file with the strict default parser
-        try:
-            with open(model_file, 'rb') as stream:
-                merge_used = b'<<' in stream.read()
-        except OSError:
-            merge_used = False
-        if merge_used:
+        # The C parser accepts a repeated key next to a merge: reload such a file with the strict default parser
+        if _has_merge_key(model_file):
             try:
                 load_yaml_files([model_file])
             except Exception as file_error:
