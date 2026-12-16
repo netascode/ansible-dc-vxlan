@@ -265,7 +265,8 @@ class ActionModule(ActionBase):
             results['end_host'] = True
             return results
 
-        if diff_enabled:
+        # A diff can contain values that no_log hides: never print it for a no_log task.
+        if diff_enabled and not self._task.no_log:
             for key, path in paths.items():
                 if old_bytes[key] is None or old_bytes[key] == new_bytes[key]:
                     continue
