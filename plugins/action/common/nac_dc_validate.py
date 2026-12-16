@@ -82,11 +82,14 @@ def _invalid_root_kind(path):
                 if isinstance(event, (yaml.StreamStartEvent, yaml.DocumentStartEvent)):
                     continue
                 if isinstance(event, yaml.MappingStartEvent):
-                    return None
+                    return 'set' if event.tag == 'tag:yaml.org,2002:set' else None
                 if isinstance(event, yaml.SequenceStartEvent):
-                    return 'list'
+                    # !!omap is an ordered mapping written as a sequence of pairs
+                    return None if event.tag == 'tag:yaml.org,2002:omap' else 'list'
                 if isinstance(event, yaml.ScalarEvent):
-                    return None if event.value in ('', '~', 'null', 'Null', 'NULL') and event.tag is None else 'scalar'
+                    # only a plain (unquoted) null is an empty document; "null" is a string
+                    plain_null = event.style is None and event.value in ('', '~', 'null', 'Null', 'NULL')
+                    return None if plain_null and event.tag in (None, 'tag:yaml.org,2002:null') else 'scalar'
                 return 'alias' if isinstance(event, yaml.AliasEvent) else None
     except (yaml.YAMLError, UnicodeDecodeError, OSError):
         return None
