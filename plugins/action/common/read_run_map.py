@@ -29,6 +29,11 @@ from ansible.plugins.action import ActionBase
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import task_var_to_bool
 import os
 import yaml
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import resolve_files_root
+try:
+    from yaml import CSafeLoader as _SafeLoader
+except ImportError:
+    from yaml import SafeLoader as _SafeLoader
 
 display = Display()
 
@@ -50,11 +55,7 @@ class ActionModule(ActionBase):
         if fabric_name is None:
             fabric_name = data_model['vxlan']['fabric']['name']
 
-        if 'dtc' in task_vars['role_path']:
-            common_role_path = os.path.dirname(task_vars['role_path'])
-            common_role_path = os.path.dirname(common_role_path) + '/validate/files'
-        else:
-            common_role_path = os.path.dirname(task_vars['role_path']) + '/validate/files'
+        common_role_path = resolve_files_root(task_vars, 'validate', self._templar)
 
         run_map_file_path = common_role_path + f'/{fabric_name}_run_map.yml'
 
@@ -64,7 +65,7 @@ class ActionModule(ActionBase):
             return results
 
         with open(run_map_file_path, 'r') as file:
-            previous_run_map = yaml.safe_load(file)
+            previous_run_map = yaml.load(file, Loader=_SafeLoader)
 
         # Check run map flags and if any of then is false set diff_run to false
         # to force all sections to run.

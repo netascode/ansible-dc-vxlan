@@ -29,6 +29,7 @@
   ansible.builtin.import_tasks: verify_ndfc_authorization.yml
   tags: "{{ nac_tags.connectivity_check }}" # Tags defined in roles/common_global/vars/main.yml
 
+# The two HTTP requests stay native ansible.builtin.uri tasks so module_defaults, environment and retry behavior apply as before.
 - name: Get Cisco Nexus Dashboard Version
   ansible.builtin.uri:
     url: "https://{{ ansible_host }}:{{ ansible_httpapi_port | default(443) }}/version.json"
@@ -51,46 +52,19 @@
     nd_patch: "{{ nd_version_response.json.patch }}"
   tags: "{{ nac_tags.connectivity_check }}" # Tags defined in roles/common_global/vars/main.yml
 
-- name: Initialize Cisco Nexus Dashboard SMU versions
+# Discover the NDFC version and the SMU capability in one action (needs nd_version).
+- name: Discover NDFC Version and Nexus Dashboard SMU Versions
+  cisco.nac_dc_vxlan.dtc.connectivity_check:
+    nd_version: "{{ nd_version }}"
+  register: connectivity_check_result
+  tags: "{{ nac_tags.connectivity_check }}" # Tags defined in roles/common_global/vars/main.yml
+
+- name: Publish Nexus Dashboard and NDFC facts
   ansible.builtin.set_fact:
-    nd_smu_versions: []
-    nd_patch_enabled: false
+    ndfc_version: "{{ connectivity_check_result.ndfc_version }}"
+    nd_smu_versions: "{{ connectivity_check_result.nd_smu_versions }}"
+    nd_patch_enabled: "{{ connectivity_check_result.nd_patch_enabled }}"
   tags: "{{ nac_tags.connectivity_check }}" # Tags defined in roles/common_global/vars/main.yml
-
-- name: Get Cisco Nexus Dashboard SMU versions
-  when:
-    - nd_version | cisco.nac_dc_vxlan.version_compare('4.3.1', '==')
-  tags: "{{ nac_tags.connectivity_check }}" # Tags defined in roles/common_global/vars/main.yml
-  block:
-    - name: Get Cisco Nexus Dashboard SMU versions
-      cisco.dcnm.dcnm_rest:
-        method: GET
-        path: /api/v1/infra/systemSoftware/firmwares
-      register: nd_smus_version_response
-
-    - name: Parse Cisco Nexus Dashboard SMU versions
-      cisco.nac_dc_vxlan.dtc.parse_nd_smu_versions:
-        response: "{{ nd_smus_version_response }}"
-      register: nd_smus_parsed
-
-    - name: Set Cisco Nexus Dashboard SMU versions
-      ansible.builtin.set_fact:
-        nd_smu_versions: "{{ nd_smus_parsed.smu_versions }}"
-
-    - name: Set Nexus Dashboard SMU Supported Properties
-      ansible.builtin.set_fact:
-        nd_patch_enabled: >-
-          {{
-            (nd_version | cisco.nac_dc_vxlan.version_compare('4.3.1', '=='))
-            and nac_selected_smu.startswith('4.3.1.')
-            and nac_selected_smu in nd_smu_versions
-          }}
-      vars:
-        nac_selected_smu: >-
-          {{
-            lookup('ansible.builtin.env', 'nd_smu_version')
-            | default('', true)
-          }}
 
 # # ── Phase 2: Centralized Controller State Discovery (Recommendation #3) ──────
 # # Queries fabric switches, multisite associations, and fabric existence once.
