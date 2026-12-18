@@ -224,7 +224,7 @@ class ActionModule(ActionBase):
         Returns:
             str: A unique key for the fabric link or None if required fields are missing
         """
-        required_fields = ['dst_fabric', 'src_device', 'src_interface', 'dst_interface']
+        required_fields = ['dst_fabric', 'src_device', 'src_interface', 'dst_device', 'dst_interface']
         if not all(item.get(field) for field in required_fields):
             return None
 

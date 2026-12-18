@@ -48,6 +48,10 @@ from ansible.utils.display import Display
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.pipeline_base import (
     PipelineRunnerBase,
 )
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import (
+    fabric_link_endpoints,
+    link_endpoint_key,
+)
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.dtc_action_base import (
     DtcPipelineActionBase,
 )
@@ -177,6 +181,17 @@ class ResourceRemover(PipelineRunnerBase):
 
         if not isinstance(resource_entry, dict):
             return (resource_entry if resource_entry else [], default_state)
+
+        # module_data is the controller check of the preceding internal step. A diff run only
+        # deletes the links removed from the model (diff.removed), a full run all of them.
+        if step.get('skip_diff') and 'module_data' in resource_entry:
+            data = resource_entry['module_data']
+            if self.run_map_diff_run and not self.force_run_all:
+                data = resource_entry.get('module_data_diff_run', data)
+                removed = (resource_entry.get('diff') or {}).get('removed') or []
+                removed_keys = {link_endpoint_key(*fabric_link_endpoints(link)) for link in removed}
+                data = [link for link in data if link_endpoint_key(*fabric_link_endpoints(link)) in removed_keys]
+            return (data, default_state)
 
         # Some remove steps are intentionally always full-reconciliation and
         # never diff-narrowed (for example switch inventory removal, which
@@ -374,7 +389,16 @@ class ResourceRemover(PipelineRunnerBase):
 
         existing_links = query_result.get('response', [])
         if not existing_links:
-            # No existing links — nothing to remove
+            confirmed, detail = self.executor.confirm_empty_fabric_links(self.fabric_name)
+            if not confirmed:
+                return {
+                    'failed': True,
+                    'msg': (
+                        f"Could not read the fabric links of {self.fabric_name} from the controller, "
+                        f"the removal is not performed and stays pending: {detail}"
+                    ),
+                }
+            # Confirmed empty — nothing to remove
             resource_entry = self.resource_data.get('fabric_links', {})
             if isinstance(resource_entry, dict):
                 resource_entry['module_data'] = []
@@ -402,6 +426,7 @@ class ResourceRemover(PipelineRunnerBase):
                 "existing_links": existing_links,
                 "fabric_links": fabric_links_data,
                 "switch_data_model": switches,
+                "declared_links": self.data_model.get('vxlan', {}).get('topology', {}).get('fabric_links') or [],
             },
         )
 
@@ -416,16 +441,24 @@ class ResourceRemover(PipelineRunnerBase):
 
         # Step 4: Update resource_data so the next step picks up links to remove
         links_to_remove = filter_result.get('links_to_be_removed', [])
+        links_diff_run = filter_result.get('links_removable_in_diff_run', links_to_remove)
 
         resource_entry = self.resource_data.get('fabric_links', {})
         if isinstance(resource_entry, dict):
             resource_entry['module_data'] = links_to_remove
+            resource_entry['module_data_diff_run'] = links_diff_run
         else:
-            self.resource_data['fabric_links'] = {'module_data': links_to_remove}
+            self.resource_data['fabric_links'] = {'module_data': links_to_remove, 'module_data_diff_run': links_diff_run}
+
+        for item in filter_result.get('links_audit', []):
+            display.v(
+                f"REMOVE [{self.fabric_name}] audit: {item['link']} template={item['template']} is on the controller, "
+                f"not in the data model: {item['reason']}"
+            )
 
         display.v(
             f"REMOVE [{self.fabric_name}] fabric_links: "
-            f"{len(existing_links)} on controller → {len(links_to_remove)} to remove"
+            f"{len(existing_links)} on controller → {len(links_to_remove)} to remove in a full run, {len(links_diff_run)} candidates in a diff run"
         )
 
         return {'changed': False}
