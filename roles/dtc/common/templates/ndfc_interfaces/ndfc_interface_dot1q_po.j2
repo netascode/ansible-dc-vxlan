@@ -59,10 +59,9 @@
 {% if interface['queuing_policy'] is defined %}
     queuing_policy: {{ interface['queuing_policy'] | default("") | to_json }}
 {% endif %}
-    enable_monitor: {{ interface['monitor'] | default(interface_defaults.monitor) | lower }}
-    enable_storm_control: {{ interface['enable_storm_control'] | default(interface_defaults.enable_storm_control) | lower }}
-{% if interface['enable_storm_control'] | default(interface_defaults.enable_storm_control) %}
-    storm_control_action: {{ interface['storm_control_action'] | default(interface_defaults.storm_control_action) | lower }}
+    enable_storm_control: {{ interface['enable_storm_control'] | default(defaults.vxlan.topology.switches.interfaces.topology_switch_dot1q_po_interface.enable_storm_control) | lower }}
+{% if interface['enable_storm_control'] | default(defaults.vxlan.topology.switches.interfaces.topology_switch_dot1q_po_interface.enable_storm_control) %}
+    storm_control_action: {{ interface['storm_control_action'] | default(defaults.vxlan.topology.switches.interfaces.topology_switch_dot1q_po_interface.storm_control_action) | lower }}
 {% if interface['storm_control_broadcast_level_percent'] is defined %}
     storm_control_broadcast_level_percent: "{{ '%0.2f' % interface['storm_control_broadcast_level_percent'] }}"
 {% endif %}
