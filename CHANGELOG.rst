@@ -8,6 +8,30 @@ This project adheres to `Semantic Versioning <http://semver.org/>`_.
 
 .. contents:: ``Release Versions``
 
+`0.11.0`_
+=====================
+
+**Release Date:** ``2026-12-21``
+
+Added
+-----
+
+* Added per-VRF per-VTEP loopback and unique loopback support
+* Added validation for duplicate prefix-list entries and sequence numbers
+* Added validation for empty prefix-list references in route-map matches
+
+Modified
+--------
+
+* Removed the ``monitor`` option from dot1q port-channel interfaces
+* Updated IPv6 prefix-list formatting (``::/0`` to ``0::/0``)
+
+Fixed
+-----
+
+* `Fixed IPv6 route-map match commands <https://github.com/netascode/ansible-dc-vxlan/pull/918>`_
+
+
 `0.10.0`_
 =====================
 
@@ -677,6 +701,7 @@ The following roles have been added to the collection:
 
 This version of the collection includes support for an IPv4 Underlay only.  Support for IPv6 Underlay will be available in the next release.
 
+.. _0.11.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.10.0...0.11.0
 .. _0.10.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.9.1...0.10.0
 .. _0.9.1: https://github.com/netascode/ansible-dc-vxlan/compare/0.9.0...0.9.1
 .. _0.9.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.8.1...0.9.0
