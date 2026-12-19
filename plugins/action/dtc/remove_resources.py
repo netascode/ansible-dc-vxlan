@@ -185,7 +185,7 @@ class ResourceRemover(PipelineRunnerBase):
             data_key = full_run_override_key or data_key_full_run
             if data_key == 'data' and 'module_data' in resource_entry:
                 data_key = 'module_data'
-            data = resource_entry.get(data_key, [])
+            data = self._entry_data(resource_entry, data_key)
             return (data, default_state)
 
         # Diff-based run: use diff.removed with default state (deleted)
@@ -243,15 +243,29 @@ class ResourceRemover(PipelineRunnerBase):
                 or ('data_remove_overridden' if 'data_remove_overridden' in resource_entry else None)
                 or ('module_data' if 'module_data' in resource_entry else 'data')
             )
-            data = resource_entry.get(data_key, [])
+            data = self._entry_data(resource_entry, data_key)
             return (data, 'overridden')
 
         # Full run (legacy): use full data with full_run_state if declared
         resolved_state = full_run_state if full_run_state else default_state
         if data_key_full_run == 'data' and 'module_data' in resource_entry:
             data_key_full_run = 'module_data'
-        data = resource_entry.get(data_key_full_run, [])
+        data = self._entry_data(resource_entry, data_key_full_run)
         return (data, resolved_state)
+
+    @staticmethod
+    def _entry_data(resource_entry, data_key):
+        """
+        Read a step's data from a resource entry.
+
+        ``module_data`` exists only when a post-hook replaced the rendered data,
+        so it defaults to ``data`` (the same convention manage_resources uses).
+        Never default to an empty list: with state=overridden that would remove
+        every item on the controller (for example every switch).
+        """
+        if data_key == 'module_data' and 'module_data' not in resource_entry:
+            data_key = 'data'
+        return resource_entry.get(data_key, [])
 
     # ══════════════════════════════════════════════════════════════════════════
     # Remove-Specific Guard Helpers
@@ -466,10 +480,11 @@ class ResourceRemover(PipelineRunnerBase):
         return_code = status.get('RETURN_CODE')
 
         if result.get('failed') or return_code != 200:
-            detail = error or response or result
+            # The response body is left out: this text becomes the task msg,
+            # and a controller response can echo configuration (secrets).
             raise RuntimeError(
                 f"Controller diff GET for {resource_name} failed: "
-                f"RETURN_CODE={return_code}, path={path}, response={detail}"
+                f"RETURN_CODE={return_code}, MESSAGE={status.get('MESSAGE')}, path={path}"
             )
 
         data = response.get('DATA')

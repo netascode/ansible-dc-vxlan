@@ -99,6 +99,7 @@ class PipelineRunnerBase(ABC):
         self.run_map_diff_run = to_bool(params.get('run_map_diff_run', MISSING), 'run_map_diff_run', True)
         self.force_run_all = to_bool(params.get('force_run_all', MISSING), 'force_run_all', False)
         self.executor = executor
+        self.secret_manager = executor.secret_manager
         self.task_vars = task_vars
 
         # Load pipeline from registry
@@ -316,6 +317,9 @@ class PipelineRunnerBase(ABC):
                 f"items={len(data) if isinstance(data, list) else '?'}"
             )
 
+            if module == 'dcnm_inventory' and resolved_state != 'query' and data:
+                data = self._with_switch_credentials(data)
+
             result = self.executor.execute(
                 module_name=f"cisco.dcnm.{module}",
                 state=resolved_state,
@@ -340,15 +344,21 @@ class PipelineRunnerBase(ABC):
                     'resource_name': resource_name,
                     'module': module,
                     'status': 'failed',
+                    'items': len(data) if isinstance(data, list) else None,
                     'result': result,
                 })
+                # A structured error (cisco.dcnm modules often fail with the whole
+                # NDFC response as msg) stays only in the failed step, where it is
+                # masked by key and value; it is not repeated here as Python text.
+                error = result.get('msg', 'unknown error')
+                if not isinstance(error, str):
+                    error = "see the failed step in results"
                 return {
                     'results': step_results,
                     'failed': True,
                     'msg': (
                         f"{self.OPERATION.title()} pipeline failed at step "
-                        f"'{resource_name}' ({module}): "
-                        f"{result.get('msg', 'unknown error')}"
+                        f"'{resource_name}' ({module}): {error}"
                     ),
                 }
 
@@ -364,6 +374,7 @@ class PipelineRunnerBase(ABC):
                 'module': module,
                 'status': 'ok',
                 'changed': changed,
+                'items': len(data) if isinstance(data, list) else None,
                 'result': result,
             })
 
@@ -438,6 +449,32 @@ class PipelineRunnerBase(ABC):
     # ══════════════════════════════════════════════════════════════════════════
     # Shared Infrastructure
     # ══════════════════════════════════════════════════════════════════════════
+
+    def _with_switch_credentials(self, inv_list):
+        """
+        Return a copy of ``inv_list`` with switch credentials added.
+
+        Runs the unchanged get_credentials action plugin right before
+        dcnm_inventory (which declares the password no_log), instead of in
+        dtc/common, so passwords never sit in resource_data, set_fact facts or
+        the step summary. The passwords are registered for masking in case an
+        error message echoes them.
+        """
+        result = self.executor.execute_plugin(
+            'cisco.nac_dc_vxlan.common.get_credentials',
+            {'inv_list': inv_list, 'data_model': self.data_model},
+        )
+        updated = result.get('updated_inv_list')
+        if result.get('retrieve_failed') or result.get('failed') or updated is None:
+            raise RuntimeError(
+                f"Credential retrieval failed: {result.get('msg', 'unknown error')}"
+            )
+        for device in updated:
+            self.secret_manager.register(device.get('password'))
+            for poap in device.get('poap') or []:
+                if isinstance(poap, dict):
+                    self.secret_manager.register(poap.get('discovery_password'))
+        return updated
 
     def _dispatch_internal_method(self, resource_name, module, step):
         """
@@ -538,13 +575,24 @@ class PipelineRunnerBase(ABC):
             },
         )
 
-        # Store for Jinja2 template access under the fabric-type-specific name
-        # that MSD/MCFG templates already reference
+        if isinstance(result, dict) and result.get('failed'):
+            return result
+
+        # Keep the raw child-fabric data in memory for the overlay templates and
+        # register its known secret nvPairs (e.g. BGP_AUTH_KEY) for masking. The
+        # step result holds only a count: child attributes (BGP_AUTH_KEY,
+        # AAA_SERVER_CONF, ...) are never returned to Ansible, even in debug
+        # mode, and the copy for deploy is trimmed in dtc_action_base.
+        self.secret_manager.register_sensitive_nvpairs(result)
+
         var_name = f"runtime_{self.fabric_type.lower()}_data_model"
         self.task_vars[var_name] = result
         self.msite_data = result
 
-        return result
+        return {
+            'changed': False,
+            'child_fabrics': len(result.get('child_fabrics_data') or {}),
+        }
 
     def _prepare_child_fabrics_data(self, resource_name, step):
         """
@@ -666,9 +714,8 @@ class PipelineRunnerBase(ABC):
                     f"Failed to load overlay cache, re-rendering: {e}"
                 )
             finally:
-                # Cache may hold resolved env_var_ secrets: remove it as soon as
-                # it has been consumed (or failed to load) so plaintext does not
-                # persist after the run.
+                # Defense in depth: remove the overlay cache as soon as it has
+                # been consumed (or failed to load). Cached data stays tokenized.
                 try:
                     os.remove(cache_file)
                 except OSError:
@@ -727,7 +774,7 @@ class PipelineRunnerBase(ABC):
                     'resource_data': self._make_json_safe(new_resource_data),
                     'change_flags': dict(new_change_flags),
                 }
-                # Cache can carry resolved env_var_ secrets: restrict to owner rw.
+                # Defense in depth: restrict cache file to owner rw (data stays tokenized).
                 fd = os.open(cache_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with os.fdopen(fd, 'w') as f:
                     json.dump(cache_data, f)
@@ -1075,9 +1122,11 @@ class PipelineRunnerBase(ABC):
                     f"HTTP 500; continuing because the data model contains pre-provisioned "
                     f"switches (likely still reloading or not yet reachable in NDFC)."
                 )
+                # Status only: the NDFC response DATA can echo configuration.
+                error = result.get('msg') if isinstance(result.get('msg'), dict) else {}
                 display.v(
                     f"{self.OPERATION.upper()} [{self.fabric_name}] config-save HTTP 500 "
-                    f"detail: {result.get('msg')}"
+                    f"(MESSAGE={error.get('MESSAGE')})"
                 )
                 return {'failed': False, 'msg': 'Config-save HTTP 500 (non-fatal, pre-provisioned fabric)'}
 

@@ -55,10 +55,25 @@ from ansible.utils.display import Display
 from ansible.plugins.action import ActionBase
 from ansible_collections.cisco.nac_dc_vxlan.plugins.filter.version_compare import version_compare
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import MISSING, to_bool
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.secret_manager import SecretManager
 from time import monotonic, sleep
 import re
 
 display = Display()
+
+
+def _response_status(response):
+    """
+    RETURN_CODE / METHOD / MESSAGE of an NDFC response for log lines.
+
+    DATA is left out: it can echo deployed configuration, including secrets.
+    The full deployment history is available in Nexus Dashboard.
+    """
+    if not isinstance(response, dict):
+        return f"unexpected response type {type(response).__name__}"
+    return ", ".join(
+        f"{key}={response.get(key)}" for key in ('RETURN_CODE', 'METHOD', 'MESSAGE') if key in response
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -330,7 +345,7 @@ class FabricDeployManager:
                 f"config_save → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] config_save failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] config_save failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -359,7 +374,7 @@ class FabricDeployManager:
                 f"fabric_deploy → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] fabric_deploy failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] fabric_deploy failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -458,7 +473,7 @@ class FabricDeployManager:
         response = self._send_request("POST", self.paths.switch_deploy(serial_list))
         display.display(
             f"DEPLOY [{self.fabric_name}] "
-            f"switch_deploy response: {response}",
+            f"switch_deploy response: {_response_status(response)}",
             color='blue',
         )
         elapsed = monotonic() - step_start
@@ -469,7 +484,7 @@ class FabricDeployManager:
                 f"switch_deploy → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] switch_deploy failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] switch_deploy failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -495,7 +510,7 @@ class FabricDeployManager:
                 f"fabric_history_get → failed [{elapsed:.1f}s]",
                 color='red',
             )
-            display.v(f"DEPLOY [{self.fabric_name}] fabric_history_get failure detail: {response}")
+            display.v(f"DEPLOY [{self.fabric_name}] fabric_history_get failure: {_response_status(response)}")
         else:
             display.display(
                 f"DEPLOY [{self.fabric_name}] "
@@ -570,7 +585,7 @@ class ActionModule(ActionBase):
 
         results = self.manage_fabrics(results, params)
         if results.get('failed'):
-            return results
+            return self._redact_failure_results(results, task_vars)
 
         if params['fabric_type'] in MULTISITE_FABRIC_TYPES:
             # Manage Deployment For Child Fabrics
@@ -579,9 +594,20 @@ class ActionModule(ActionBase):
             # all child fabrics will be deployed regardless of change detection.
             results = self._resolve_and_process_child_fabrics(results, params)
             if results.get('failed'):
-                return results
+                return self._redact_failure_results(results, task_vars)
 
         return results
+
+    def _redact_failure_results(self, results, task_vars):
+        """
+        Mask secrets in a failed deploy result (msg, fabric_history) before it
+        reaches Ansible: values of the env_var_ tokens referenced in the data
+        model, and values under known NDFC secret keys. Runs only on failure.
+        """
+        secret_manager = SecretManager()
+        secret_manager.register_env_tokens_in(self._task.args.get("data_model"))
+        secret_manager.register_sensitive_nvpairs(results)
+        return secret_manager.redact(results)
 
     def _acquire_msite_data(self, params):
         """Acquire multisite data from create_result cache or controller query fallback.

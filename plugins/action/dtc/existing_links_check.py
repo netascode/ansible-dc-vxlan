@@ -27,6 +27,11 @@ __metaclass__ = type
 from ansible.utils.display import Display
 from ansible.plugins.action import ActionBase
 
+from ansible_collections.cisco.nac_dc_vxlan.plugins.action.common.prepare_plugins.prep_005_resolve_env_vars import (
+    ENV_VAR_PREFIX,
+    resolve_env_vars,
+)
+
 display = Display()
 
 
@@ -72,15 +77,23 @@ class ActionModule(ActionBase):
         dst = link.get('dst_device', '')
         dst_if = link.get('dst_interface', '')
 
-        # Forward check: desired profile keys differ from controller
+        # Forward check: desired profile keys differ from controller.
+        # Values are never logged: freeform fields (PEER*_CONF) can hold secrets.
         for pkey, nv_key in self.PROFILE_TO_NV.items():
             if pkey in profile:
                 desired_val = str(profile[pkey]).strip()
+                if ENV_VAR_PREFIX in desired_val:
+                    # Desired data stays tokenized (env_var_*) while the controller
+                    # holds the resolved value: resolve a local copy for this
+                    # comparison only, so unchanged links stay idempotent.
+                    desired_val = resolve_env_vars(
+                        desired_val, f"{src}:{src_if}.{pkey}"
+                    )[0].strip()
                 ctrl_val = str(nv.get(nv_key, '')).strip()
                 if desired_val.lower() != ctrl_val.lower():
                     display.vvv(
                         f"existing_links_check: DIFF [{src}:{src_if}->{dst}:{dst_if}]: "
-                        f"{pkey}={desired_val!r} vs {nv_key}={ctrl_val!r}"
+                        f"{pkey} differs from controller {nv_key}"
                     )
                     return True
 
@@ -92,7 +105,7 @@ class ActionModule(ActionBase):
                 if ctrl_val:
                     display.vvv(
                         f"existing_links_check: DIFF [{src}:{src_if}->{dst}:{dst_if}]: "
-                        f"{nv_key}={ctrl_val!r} on controller but "
+                        f"{nv_key} set on controller but "
                         f"{pkey} absent from desired profile (removed)"
                     )
                     return True

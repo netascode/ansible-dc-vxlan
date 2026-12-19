@@ -48,7 +48,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import copy
 import hashlib
 import os
 import re
@@ -61,9 +60,6 @@ from ansible.utils.display import Display
 
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.registry_loader import (
     RegistryLoader,
-)
-from ansible_collections.cisco.nac_dc_vxlan.plugins.action.common.prepare_plugins.prep_005_resolve_env_vars import (
-    resolve_env_vars_recursive,
 )
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import (
     MISSING,
@@ -328,15 +324,10 @@ class ResourceDataBuilder:
                     module_data = hook_result['module_data']
                     break
 
-        resolved_data = copy.deepcopy(module_data)
-        env_count = resolve_env_vars_recursive(resolved_data)
-        if env_count > 0:
-            module_data = resolved_data
-            display.vvv(
-                f"COMMON [{self.fabric_name}] Resolved {env_count} env_var_ "
-                f"token(s) in module_data for {resource_name}"
-            )
-
+        # Keep env_var_* tokens unresolved here so resource_data, set_fact
+        # facts, task args, and _msite_overlay_cache.json never carry
+        # plaintext secrets. JIT resolution happens inside NdfcModuleExecutor
+        # right before module/REST invocation.
         if module_data is not data:
             resource_entry['module_data'] = module_data
 
@@ -687,8 +678,11 @@ class ResourceDataBuilder:
         Execute a post-hook after template rendering and data loading.
 
         Currently supports:
-          - get_credentials: Retrieve NDFC device credentials and update
-            inventory config.
+          - get_credentials: Check that the switch credentials can be read, so
+            a missing password fails here, before any controller change. The
+            credentials themselves are added later, right before dcnm_inventory
+            runs (PipelineRunnerBase._with_switch_credentials), so they never
+            reach resource_data, set_fact facts or the task output.
 
         Args:
             hook_name: Name of the hook to execute.
@@ -704,8 +698,10 @@ class ResourceDataBuilder:
                 {"inv_list": data, "data_model": self.data_model},
             )
             if result.get('retrieve_failed'):
-                raise RuntimeError(f"Credential retrieval failed: {result}")
-            return result
+                raise RuntimeError(
+                    f"Credential retrieval failed: {result.get('msg', 'unknown error')}"
+                )
+            return None
 
         display.warning(f"Unknown post-hook: {hook_name}")
         return None

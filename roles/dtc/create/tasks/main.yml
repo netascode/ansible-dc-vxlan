@@ -44,6 +44,7 @@
     nd_version: "{{ nd_version | default('') }}"
     run_map_diff_run: "{{ run_map_read_result.diff_run }}"
     force_run_all: "{{ force_run_all | default(false) }}"
+    debug_module_output: "{{ nac_debug_module_output | default(false) }}"
   register: create_result
   when: change_flags.changes_detected_any
   tags: "{{ nac_tags.create }}"

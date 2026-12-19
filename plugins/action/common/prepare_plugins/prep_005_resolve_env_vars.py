@@ -65,81 +65,48 @@ def resolve_env_var_token(token, path):
     return resolved
 
 
-def resolve_env_vars_in_string(value, path):
-    resolved_count = 0
-
-    def replace_match(match):
-        nonlocal resolved_count
-        token = match.group(0)
-        replacement = resolve_env_var_token(token, path)
-        if replacement != token:
-            resolved_count += 1
-        return replacement
-
-    new_value = ENV_VAR_PATTERN.sub(replace_match, value)
-    return new_value, resolved_count
-
-
-def resolve_env_vars_in_value(value, path):
+def resolve_env_vars(value, path=''):
     """
-    Resolve env_var_ tokens in a single string value, JSON-aware.
+    Resolve env_var_ tokens in one string and return ``(new_value, secrets)``.
 
-    If the value is a JSON-encoded string carrying env_var_ tokens (e.g. a
-    prep_006-encoded policy nvPair like '{"REMARK_COMMENT":"env_var_X"}'),
-    decode it, resolve tokens in the decoded scalar leaves, and re-serialize
-    with the same compact separators prep_006 uses. This guarantees the
-    substituted value is JSON-escaped, so quotes/backslashes/newlines in the
-    env var cannot corrupt or re-interpret the JSON.
+    ``secrets`` lists every resolved value, so callers (SecretManager) can
+    register them for masking. The caller's data is never changed.
 
-    Callers only invoke this for strings that contain env_var_, so a
-    placeholder-free JSON string is never decoded/re-encoded and keeps its
-    exact original bytes. A value that contains env_var_ but is not valid
-    JSON falls back to the original raw-substitution behavior.
-
-    Returns (new_value, resolved_count). The count reflects token
-    substitutions only; JSON decode/encode never contributes to it.
+    JSON-aware: a JSON-encoded string carrying tokens (e.g. a prep_006 policy
+    nvPair) is decoded, its string leaves are resolved, and it is re-encoded
+    with prep_006's compact separators, so quotes, backslashes or newlines in
+    a secret cannot corrupt the JSON. Other strings get plain substitution.
+    Fails closed: an unset variable raises UnresolvedEnvVarError.
     """
-    stripped = value.strip()
-    if stripped[:1] in ('{', '['):
+    secrets = []
+
+    if value.strip()[:1] in ('{', '['):
         try:
             decoded = json.loads(value)
         except (ValueError, TypeError):
             decoded = None
         if decoded is not None:
-            count = resolve_env_vars_recursive(decoded, path)
-            return json.dumps(decoded, separators=(",", ":")), count
+            def walk(node):
+                if isinstance(node, str):
+                    if ENV_VAR_PREFIX not in node:
+                        return node
+                    new_node, found = resolve_env_vars(node, path)
+                    secrets.extend(found)
+                    return new_node
+                if isinstance(node, dict):
+                    return {k: walk(v) for k, v in node.items()}
+                if isinstance(node, list):
+                    return [walk(v) for v in node]
+                return node
+            return json.dumps(walk(decoded), separators=(",", ":")), secrets
 
-    return resolve_env_vars_in_string(value, path)
+    def replace_match(match):
+        resolved = resolve_env_var_token(match.group(0), path)
+        if resolved:
+            secrets.append(resolved)
+        return resolved
 
-
-def resolve_env_vars_recursive(data, path=''):
-    """
-    Resolve all env_var_ tokens in a data structure by replacing them
-    with the corresponding environment variable values (in-place).
-
-    Used at runtime by build_resource_data to resolve tokens in
-    module_data (a deep copy) before sending to NDFC modules.
-    """
-    resolved_count = 0
-
-    if isinstance(data, dict):
-        for key, value in data.items():
-            current_path = f"{path}.{key}" if path else key
-            if isinstance(value, str) and ENV_VAR_PREFIX in value:
-                data[key], count = resolve_env_vars_in_value(value, current_path)
-                resolved_count += count
-            elif isinstance(value, (dict, list)):
-                resolved_count += resolve_env_vars_recursive(value, current_path)
-    elif isinstance(data, list):
-        for index, item in enumerate(data):
-            current_path = f"{path}[{index}]"
-            if isinstance(item, str) and ENV_VAR_PREFIX in item:
-                data[index], count = resolve_env_vars_in_value(item, current_path)
-                resolved_count += count
-            elif isinstance(item, (dict, list)):
-                resolved_count += resolve_env_vars_recursive(item, current_path)
-
-    return resolved_count
+    return ENV_VAR_PATTERN.sub(replace_match, value), secrets
 
 
 def validate_env_vars_recursive(data, path='', missing=None, validated=None):
@@ -147,8 +114,9 @@ def validate_env_vars_recursive(data, path='', missing=None, validated=None):
     Walk the data structure and validate that all env_var_ tokens have
     corresponding environment variables set, without resolving them.
 
-    Tokens remain as-is in the data so that rendered files do not
-    contain secrets. Runtime resolution happens in build_resource_data.
+    Tokens remain as-is in the data so that rendered files, resource_data,
+    Ansible facts, and disk caches never contain secrets. Just-in-time
+    resolution happens inside NdfcModuleExecutor right before module execution.
 
     Aggregates every missing token together with its data model path into
     the ``missing`` list so the caller can fail closed with a single,
@@ -204,7 +172,7 @@ class PreparePlugin:
         # Fail closed: stop here (during validate, before any rendering or NDFC
         # mutation) if any referenced env var is missing, so a literal env_var_
         # token can never reach NDFC as a credential value. Tokens are kept as
-        # placeholders; runtime resolution happens in build_resource_data.
+        # placeholders; JIT resolution happens at module execution time.
         validated_count, missing = validate_env_vars_recursive(data_model)
 
         if missing:

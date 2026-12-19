@@ -45,6 +45,13 @@ from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.registry_loader
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.ndfc_executor import (
     NdfcModuleExecutor,
 )
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.secret_manager import (
+    SecretManager,
+)
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import (
+    MISSING,
+    to_bool,
+)
 
 display = Display()
 
@@ -64,6 +71,15 @@ class DtcPipelineActionBase(ActionBase):
 
     # Subclasses set this for error messages (e.g., 'Manage resources', 'Remove resources')
     OPERATION_LABEL = None
+
+    # Fields copied from each pipeline step into the summary returned to Ansible.
+    # Raw module output (invocation / diff / response) is left out unless
+    # debug_module_output is enabled, because it echoes resolved secrets.
+    SUMMARY_STEP_KEYS = ('resource_name', 'module', 'status', 'changed', 'reason', 'items')
+
+    # Per-switch fields the deploy stage reads from create_result.msite_data
+    # (fabric_deploy_manager._get_bgw_preview_serials).
+    MSITE_SWITCH_KEYS = ('hostname', 'serial_number', 'role')
 
     @abstractmethod
     def _create_runner(self, params, executor, task_vars):
@@ -105,22 +121,87 @@ class DtcPipelineActionBase(ActionBase):
                     f"Registry validation warnings: {validation['warnings']}"
                 )
 
+        # By default Ansible gets a short summary per step. The full module
+        # output is returned only when the user asks for it (lab use), masked.
+        debug_output = to_bool(
+            params.get('debug_module_output', MISSING), 'debug_module_output', False
+        )
+
+        secret_manager = SecretManager()
+        msite_summary = None
+
         try:
-            executor = NdfcModuleExecutor(self, task_vars, tmp)
+            executor = NdfcModuleExecutor(self, task_vars, secret_manager, tmp=tmp)
             runner = self._create_runner(params, executor, task_vars)
             result = runner.run_pipeline()
 
-            results.update(result)
+            step_results = result.get('results', [])
+            results['msg'] = result.get('msg')
             if result.get('failed'):
                 results['failed'] = True
             else:
                 # Set changed if any step reported changes
                 results['changed'] = any(
-                    r.get('changed', False) for r in result.get('results', [])
+                    r.get('changed', False) for r in step_results
                 )
+
+            msite_summary = self._summarize_msite_data(result.get('msite_data'))
+            if debug_output:
+                results['results'] = step_results
+            else:
+                results['results'] = [self._summarize_step(r) for r in step_results]
 
         except Exception as e:
             results['failed'] = True
             results['msg'] = f"{self.OPERATION_LABEL} failed: {str(e)}"
 
+        # Mask known secret values in what is returned: the short summary by
+        # default (error messages included), the full output in debug mode.
+        results = secret_manager.redact(results)
+
+        # Added after masking: the summary holds only switch names, serials and
+        # roles, which deploy reads and which value-based masking must not alter.
+        if msite_summary is not None:
+            results['msite_data'] = msite_summary
         return results
+
+    @classmethod
+    def _summarize_step(cls, step):
+        # Short, secret-free view of one pipeline step for the Ansible result.
+        if not isinstance(step, dict):
+            return {}
+        summary = {
+            key: step[key] for key in cls.SUMMARY_STEP_KEYS
+            if step.get(key) is not None
+        }
+        module_result = step.get('result')
+        if isinstance(module_result, dict):
+            msg = module_result.get('msg')
+            if step.get('status') == 'failed' or module_result.get('failed'):
+                # Keep the error for troubleshooting; known secrets are masked.
+                summary['failed'] = True
+                if msg is not None:
+                    summary['msg'] = msg
+            elif isinstance(msg, str) and msg:
+                summary['msg'] = msg
+        return summary
+
+    @classmethod
+    def _summarize_msite_data(cls, msite_data):
+        # Keep only what deploy needs: child fabric names and, per switch,
+        # hostname / serial number / role. Child-fabric attributes (which hold
+        # BGP_AUTH_KEY, AAA_SERVER_CONF, ...) are dropped.
+        if not isinstance(msite_data, dict):
+            return None
+        children = msite_data.get('child_fabrics_data') or {}
+        summary = {}
+        for fabric_name, child in children.items():
+            switches = child.get('switches') if isinstance(child, dict) else None
+            summary[fabric_name] = {
+                'switches': [
+                    {key: switch[key] for key in cls.MSITE_SWITCH_KEYS if key in switch}
+                    for switch in (switches or [])
+                    if isinstance(switch, dict)
+                ],
+            }
+        return {'child_fabrics_data': summary}

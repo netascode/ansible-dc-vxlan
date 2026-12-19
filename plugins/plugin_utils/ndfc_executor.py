@@ -54,18 +54,27 @@ class NdfcModuleExecutor:
         'cisco.dcnm.dcnm_network',
     })
 
-    def __init__(self, action_module, task_vars, tmp=None):
+    # Fabric modules whose responses echo fabric nvPairs (including *_PREV keys)
+    FABRIC_MODULES = frozenset({
+        'cisco.dcnm.dcnm_fabric',
+        'cisco.dcnm.dcnm_fabric_group',
+    })
+
+    def __init__(self, action_module, task_vars, secret_manager, tmp=None):
         """
         Initialize the executor.
 
         Args:
             action_module: Reference to the ActionModule instance for _execute_module.
             task_vars: Ansible task variables.
+            secret_manager: SecretManager for JIT env_var_ resolution and for
+                tracking controller-echoed fabric secrets.
             tmp: Temporary directory (Ansible internal).
         """
         self.action_module = action_module
         self.task_vars = task_vars
         self.tmp = tmp
+        self.secret_manager = secret_manager
 
     def execute(self, module_name, state, config, fabric_name, save=None, deploy=None, fabric_param='fabric', skip_validation=None, patch_version=None):
         """
@@ -92,10 +101,10 @@ class NdfcModuleExecutor:
         Returns:
             Module result dict.
         """
-        # Strip omit placeholders from config before passing to modules.
-        # Ansible's TaskExecutor calls remove_omit() on module_args for native
-        # YAML tasks, but our programmatic invocation bypasses that path.
-        config = self._remove_omit_placeholders(config)
+        # Strip omit placeholders and resolve env_var_* tokens just in time in
+        # a single tree traversal. The resolved copy lives only on this call
+        # stack and is never written back into resource_data.
+        config = self.secret_manager.prepare_and_resolve(config, context=module_name)
 
         module_args = {
             'state': state,
@@ -119,7 +128,7 @@ class NdfcModuleExecutor:
                 # Capability off: NaC must omit patch_version AND strip ipv4_acl_in
                 # from every outgoing record — including previous records forwarded
                 # for selective deletion (diff.removed), which may still carry it.
-                # config here is already a fresh copy (_remove_omit_placeholders),
+                # config here is already a fresh copy (prepare_and_resolve),
                 # so sanitizing it does not mutate the saved model or diff records.
                 module_args['config'] = self._strip_network_ipv4_acl_in(module_args['config'])
 
@@ -127,14 +136,19 @@ class NdfcModuleExecutor:
             module_args['use_desc_as_key'] = True
 
         if module_name in self.MODULES_WITH_ACTION_PLUGINS:
-            return self._execute_via_action_plugin(module_name, module_args)
+            result = self._execute_via_action_plugin(module_name, module_args)
+        else:
+            result = self.action_module._execute_module(
+                module_name=module_name,
+                module_args=module_args,
+                task_vars=self.task_vars,
+                tmp=self.tmp,
+            )
 
-        return self.action_module._execute_module(
-            module_name=module_name,
-            module_args=module_args,
-            task_vars=self.task_vars,
-            tmp=self.tmp,
-        )
+        if module_name in self.FABRIC_MODULES:
+            self.secret_manager.register_sensitive_nvpairs(result)
+
+        return result
 
     def execute_rest(self, method, path, json_data=None):
         """
@@ -146,10 +160,13 @@ class NdfcModuleExecutor:
             json_data: Optional JSON string for request body (POST/PUT).
 
         Returns:
-            Module result dict.
+            Module result dict (unredacted for internal callers; only a masked
+            summary leaves the action plugin).
         """
         module_args = {"method": method, "path": path}
         if json_data is not None:
+            if isinstance(json_data, str):
+                json_data = self.secret_manager.resolve_value(json_data, path=path)
             module_args["json_data"] = json_data
         return self.action_module._execute_module(
             module_name="cisco.dcnm.dcnm_rest",
