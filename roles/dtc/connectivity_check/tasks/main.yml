@@ -40,6 +40,7 @@
     timeout: 30
   register: nd_version_response
   delegate_to: localhost
+  check_mode: false # Read-only GET: needed to learn the version even under --check
   tags: "{{ nac_tags.connectivity_check }}" # Tags defined in roles/common_global/vars/main.yml
 
 - name: Set Cisco Nexus Dashboard Version Var
