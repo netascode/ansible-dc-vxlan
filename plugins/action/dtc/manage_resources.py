@@ -444,14 +444,36 @@ class ResourceManager(PipelineRunnerBase):
 
             result = self.executor.execute_rest("GET", api_path)
             if result.get("failed"):
-                display.warning(
-                    f"Per-switch policy query failed for chunk: "
-                    f"{result.get('msg', 'unknown')}"
+                # ND 4.2+ returns HTTP 500 for the multi-switch request when a switch
+                # has a policy group attached (POLICY-GROUP-<id>~<serial>). Read the
+                # switches of this chunk one by one instead.
+                display.vvv(
+                    f"CREATE [{self.fabric_name}] multi-switch policy query failed "
+                    f"({result.get('msg', 'unknown')}); retrying per switch"
                 )
+                for serial in chunk:
+                    single = self.executor.execute_rest(
+                        "GET",
+                        "/appcenter/cisco/ndfc/api/v1/lan-fabric/rest/control"
+                        f"/policies/switches/{serial}",
+                    )
+                    if single.get("failed"):
+                        display.warning(
+                            f"Per-switch policy query failed for {serial}: "
+                            f"{single.get('msg', 'unknown')}"
+                        )
+                        continue
+                    all_policies.extend(self._parse_policy_response(single))
                 continue
 
             policies = self._parse_policy_response(result)
             all_policies.extend(policies)
+
+        # Policy group attachments are not switch policies; never compare against them.
+        all_policies = [
+            policy for policy in all_policies
+            if not str(policy.get("policyId", "")).startswith("POLICY-GROUP-")
+        ]
 
         display.vvv(
             f"CREATE [{self.fabric_name}] fetched {len(all_policies)} "

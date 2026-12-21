@@ -977,6 +977,27 @@ class PipelineRunnerBase(ABC):
             },
         )
 
+    def _policy_groups(self, resource_name, step):
+        """
+        Manage ND policy groups (policies with managed_as: group) via the Manage API.
+
+        Create pipelines call it with state 'merged' (stage create/update, never
+        delete or deploy); remove pipelines with state 'deleted' (delete nac_*
+        groups no longer in the model). Delegates to the policy_groups action plugin.
+        """
+        config = self.resource_data.get(resource_name, {})
+        if isinstance(config, dict):
+            config = config.get('module_data', config.get('data', []))
+        return self.executor.execute_plugin(
+            module_name="cisco.nac_dc_vxlan.dtc.policy_groups",
+            module_args={
+                "fabric": self.fabric_name,
+                "config": config or [],
+                "nd_version": getattr(self, 'nd_version', '') or self.task_vars.get('nd_version', ''),
+                "state": step.get('state') or 'merged',
+            },
+        )
+
     def _unmanaged_edge_connections(self, resource_name, step):
         """
         Discover and remove unmanaged edge connections from NDFC.

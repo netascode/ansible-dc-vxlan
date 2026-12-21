@@ -265,6 +265,13 @@ create_resources:
       change_flag_guard: changes_detected_policy
       tag: cr_manage_policy
 
+    - resource_name: policy_group
+      module: _policy_groups
+      state: merged
+      data_model_guard: vxlan.policy.policy_groups_nd
+      change_flag_guard: changes_detected_policy_group
+      tag: cr_manage_policy
+
   # ──────────────────────────────────────────────────────────────────────────
   # eBGP_VXLAN — Similar to VXLAN_EVPN but no edge connections or links
   # ──────────────────────────────────────────────────────────────────────────
@@ -430,6 +437,13 @@ create_resources:
       change_flag_guard: changes_detected_policy
       tag: cr_manage_policy
 
+    - resource_name: policy_group
+      module: _policy_groups
+      state: merged
+      data_model_guard: vxlan.policy.policy_groups_nd
+      change_flag_guard: changes_detected_policy_group
+      tag: cr_manage_policy
+
   # ──────────────────────────────────────────────────────────────────────────
   # ISN — No overlay, no vPC, no links. Edge connections + interfaces
   # ──────────────────────────────────────────────────────────────────────────
@@ -505,6 +519,13 @@ create_resources:
         - vxlan.topology.switches
         - vxlan.policy
       change_flag_guard: changes_detected_policy
+      tag: cr_manage_policy
+
+    - resource_name: policy_group
+      module: _policy_groups
+      state: merged
+      data_model_guard: vxlan.policy.policy_groups_nd
+      change_flag_guard: changes_detected_policy_group
       tag: cr_manage_policy
 
   # ──────────────────────────────────────────────────────────────────────────
@@ -616,6 +637,13 @@ create_resources:
         - vxlan.topology.switches
         - vxlan.policy
       change_flag_guard: changes_detected_policy
+      tag: cr_manage_policy
+
+    - resource_name: policy_group
+      module: _policy_groups
+      state: merged
+      data_model_guard: vxlan.policy.policy_groups_nd
+      change_flag_guard: changes_detected_policy_group
       tag: cr_manage_policy
 
   # ──────────────────────────────────────────────────────────────────────────

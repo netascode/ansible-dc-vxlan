@@ -116,6 +116,12 @@ class ActionModule(ActionBase):
             # Query NDFC for the current switch's serial number to get back any policy that exists for that switch
             # with the description prepended with "nac_"
             ndfc_policies_with_nac_desc = ndfc_get_switch_policy_using_desc(self, task_vars, tmp, ndfc_sw_serial_number, "nac_")
+            # ND policy group members appear per switch as POLICY-GROUP-<id>~<serial>; they are
+            # managed by the policy_groups action plugin, never by per-switch cleanup.
+            ndfc_policies_with_nac_desc = [
+                ndfc_policy for ndfc_policy in ndfc_policies_with_nac_desc
+                if not str(ndfc_policy.get("policyId", "")).startswith("POLICY-GROUP-")
+            ]
 
             # Currently, check two things to determine an unmanaged policy:
             # Check no matching policy in the data model against the policy returned from NDFC for the current switch
