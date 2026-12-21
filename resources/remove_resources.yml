@@ -31,6 +31,9 @@
 #                         Internal methods start with '_' (e.g., _tor_pairing).
 #   state:                Module state for diff_run=true (typically 'deleted').
 #                         Use null for internal methods.
+#   skip_diff:            (optional) true to use module_data (the result of the
+#                         preceding internal step). In a diff run, only the
+#                         items also listed in diff.removed are kept.
 #   state_full_run:       (optional) Module state for diff_run=false (typically
 #                         'overridden'). Omit if state should be the same
 #                         regardless of diff_run mode.
@@ -142,6 +145,7 @@ remove_resources:
       state: deleted
       fabric_param: src_fabric
       deploy: false
+      skip_diff: true
       data_model_guard:
         - vxlan.topology.switches
       change_flag_guard: changes_detected_fabric_links
