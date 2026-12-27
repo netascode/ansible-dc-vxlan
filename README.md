@@ -159,7 +159,7 @@ This will clone the example repository into the directory `nac-vxlan`. Next dele
 
 #### Step 2 - Create the Virtual Environment with pyenv
 
-In this directory create a new virtual environment and install a Python version of your choice. At the time writing, Python version 3.10.13 is commonly used. Command `pyenv install 3.10.13` will install this version. For detailed instructions please visit the [pyenv](https://github.com/pyenv/pyenv) site.
+In this directory create a new virtual environment and install a Python version of your choice. At the time writing, Python version 3.12.10 is commonly used. Command `pyenv install 3.12.10` will install this version. For detailed instructions please visit the [pyenv](https://github.com/pyenv/pyenv) site.
 
 ```bash
 cd nac-vxlan
@@ -218,17 +218,19 @@ bin_ansible_callbacks = true
 
 Verify that the ansible configuration file is being read and all the paths are correct inside of this virtual environment.
 
+Example output for the `nac-nd` pyenv environment and the project-local collection path from option 2. Paths and Python build details vary by system.
+
 ```bash
 ansible --version
 
-ansible [core 2.16.3]
+ansible [core 2.18.20]
   config file = /Users/username/tmp/nac-vxlan/ansible.cfg
   configured module search path = ['/Users/username/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']
-  ansible python module location = /Users/username/.pyenv/versions/3.10.13/envs/nac-nd/lib/python3.10/site-packages/ansible
-  ansible collection location = /Users/username/path/to/collections/ansible_collections
+  ansible python module location = /Users/username/.pyenv/versions/3.12.10/envs/nac-nd/lib/python3.12/site-packages/ansible
+  ansible collection location = /Users/username/tmp/nac-vxlan/collections/ansible_collections
   executable location = /Users/username/.pyenv/versions/nac-nd/bin/ansible
-  python version = 3.10.13 (main, Oct 29 2023, 00:04:17) [Clang 15.0.0 (clang-1500.0.40.1)] (/Users/username/.pyenv/versions/3.10.13/envs/nac-nd/bin/python3.10)
-  jinja version = 3.1.4
+  python version = 3.12.10 (main, Apr 21 2026, 18:18:01) [Clang 21.0.0 (clang-2100.0.123.102)] (/Users/username/.pyenv/versions/3.12.10/envs/nac-nd/bin/python)
+  jinja version = 3.1.6
   libyaml = True
 ```
 
@@ -368,7 +370,6 @@ This collection is intended for use with the following release versions:
 ## Ansible Version Compatibility
 
 This collection has been tested against following Ansible Core versions:
-* `2.14.x`
 * `2.15.x`
 * `2.16.x`
 * `2.17.x`
