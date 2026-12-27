@@ -8,6 +8,39 @@ This project adheres to `Semantic Versioning <http://semver.org/>`_.
 
 .. contents:: ``Release Versions``
 
+`0.11.0`_
+=====================
+
+**Release Date:** ``2027-01-05``
+
+Added
+-----
+
+* Added per-VRF per-VTEP loopback and unique loopback support
+* Added validation for duplicate prefix-list entries and sequence numbers
+* Added validation for empty prefix-list references in route-map matches
+* Added configurable storage for generated models and execution state using ``nac_generated_files_path``
+* Added validation for duplicate fabric links
+
+Modified
+--------
+
+* Removed the ``monitor`` option from dot1q port-channel interfaces
+* Updated IPv6 prefix-list formatting (``::/0`` to ``0::/0``)
+* Updated Python requirements to ``nac-yaml>=2.2.1`` and ``nac-validate>=2.0.0``
+* Improved YAML loading, validation and default merging performance
+* Improved resource generation and change comparison performance
+* Improved validation error messages and model change output
+
+Fixed
+-----
+
+* `Fixed IPv6 route-map match commands <https://github.com/netascode/ansible-dc-vxlan/pull/918>`_
+* `Fixed fabric link updates and removal, including IPv6 link-local links and destination switch changes <https://github.com/netascode/ansible-dc-vxlan/pull/917>`_
+* `Fixed fabric link description and freeform updates that only change capitalization <https://github.com/netascode/ansible-dc-vxlan/pull/917>`_
+* `Fixed eBGP fabric creation when BGP ASN auto allocation is disabled <https://github.com/netascode/ansible-dc-vxlan/pull/920>`_
+
+
 `0.10.0`_
 =====================
 
@@ -677,6 +710,7 @@ The following roles have been added to the collection:
 
 This version of the collection includes support for an IPv4 Underlay only.  Support for IPv6 Underlay will be available in the next release.
 
+.. _0.11.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.10.0...0.11.0
 .. _0.10.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.9.1...0.10.0
 .. _0.9.1: https://github.com/netascode/ansible-dc-vxlan/compare/0.9.0...0.9.1
 .. _0.9.0: https://github.com/netascode/ansible-dc-vxlan/compare/0.8.1...0.9.0
