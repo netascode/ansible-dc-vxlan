@@ -26,23 +26,22 @@ vxlan:
       routing_protocol: ospf
       enable_ipv6_underlay: false
       replication_mode: multicast
-      fabric_interface_numbering: p2p
-      subnet_mask: 30
       manual_underlay_allocation: false
       underlay_routing_loopback_id: 0
       underlay_vtep_loopback_id: 1
       underlay_routing_protocol_tag: UNDERLAY
       intra_fabric_interface_mtu: 9216
-      layer2_host_interfacde_mtu: 9216
+      layer2_host_interface_mtu: 9216
       unshut_host_interfaces: true
     ipv4:
+      fabric_interface_numbering: p2p
+      subnet_mask: 30
       underlay_routing_loopback_ip_range: 10.2.0.0/22
       underlay_vtep_loopback_ip_range: 10.3.0.0/22
       underlay_rp_loopback_ip_range: 10.254.254.0/24
       underlay_subnet_ip_range: 10.4.0.0/16
     ipv6:
       enable_ipv6_link_local_address: true
-      underlay_subnet_mask: 64
     ospf:
       area_id: 0.0.0.0
       authentication_enable: false
@@ -61,12 +60,13 @@ vxlan:
       overload_bit: false
       overload_bit_elapsed_time: 5
     multicast:
-      group_subnet: 239.1.1.0/25
+      ipv4:
+        group_subnet: 239.1.1.0/25
+        trm_enable: true
+        trm_default_group: 239.1.1.0
       rendezvous_points: 2
       rp_mode: asm
       underlay_rp_loopback_id: 254
-      trm_enable: true
-      trm_default_group: 239.1.1.0
       underlay_primary_rp_loopback_id: 0
       underlay_backup_rp_loopback_id: 1
       underlay_second_backup_rp_loopback_id: 2

@@ -182,12 +182,6 @@ try:
     import nac_validate.validator
     import yamale
     from yamale import YamaleError
-    try:
-        # nac-validate >= 2.0.0
-        from nac_validate.constants import DEFAULT_SCHEMA
-    except ImportError:
-        # nac-validate < 2.0.0
-        from nac_validate.cli.defaults import DEFAULT_SCHEMA
 except ImportError as imp_val_exc:
     NAC_VALIDATE_IMPORT_ERROR = imp_val_exc
 else:
@@ -203,6 +197,7 @@ except ImportError:
 
 import os
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.helper_functions import data_model_key_check
+from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.registry_loader import RegistryLoader
 from ansible_collections.cisco.nac_dc_vxlan.plugins.plugin_utils.schema_errors import refine_errors
 
 display = Display()
@@ -218,6 +213,12 @@ def _semantic_error_lines(validation_exc):
             details = [item.get('message', str(item)) if isinstance(item, dict) else str(item) for item in result.errors]
             lines.append("Semantic error, rule {0}: {1} ({2})".format(result.rule_id, result.description, details))
     return lines or list(getattr(validation_exc, 'errors', None) or [str(validation_exc)])
+
+
+def _without_data(results):
+    # Ansible prints the whole result of a failed task, and the model can hold decrypted vault values
+    results.pop('data', None)
+    return results
 
 
 class OptimizedValidator(_ValidatorBase):
@@ -264,14 +265,18 @@ class ActionModule(ActionBase):
         if NAC_VALIDATE_IMPORT_ERROR:
             raise AnsibleError('nac-validate not found and must be installed. Please pip install nac-validate.') from NAC_VALIDATE_IMPORT_ERROR
 
-        schema = self._task.args.get('schema')
+        schema = os.path.join(RegistryLoader.get_collection_path(), 'nac', 'schema.yaml')
         rules = self._task.args.get('rules')
         enhanced_rules = self._task.args.get('enhanced_rules')
         mdata = self._task.args.get('mdata')
 
-        # Generate a warning if the Schema and Rules are not provided
-        if 'schema' in locals() and (schema == "" or not os.path.exists(schema)):
-            display.warning("The schema ({0}) does not appear to exist! ".format(schema))
+        # The schema ships with the collection, so a missing file means a broken installation
+        if not os.path.isfile(schema):
+            results['failed'] = True
+            results['msg'] = "The schema ({0}) does not appear to exist!".format(schema)
+            return results
+
+        # Generate a warning if the Rules are not provided
         if 'rules' in locals() and (rules == "" or not os.path.exists(rules)):
             display.warning("The rules directory ({0}) does not appear to exist! ".format(rules))
         if 'enhanced_rules' in locals() and (enhanced_rules == "" or not os.path.exists(enhanced_rules)):
@@ -289,9 +294,6 @@ class ActionModule(ActionBase):
             results['failed'] = True
             results['msg'] = "The data directory ({0}) for this fabric is empty!".format(mdata)
             return results
-
-        if schema == '':
-            schema = DEFAULT_SCHEMA
 
         rules_list = []
         data_model_loaded = None
@@ -379,20 +381,19 @@ class ActionModule(ActionBase):
             data_model_loaded = _load_model_files([mdata])
             results['data'] = data_model_loaded
 
-        if rules_list and schema:
+        if rules_list:
             syntax_validator = OptimizedValidator(schema, rules_list[0])
-            if syntax_validator.schema is not None:
-                syntax_validator.data = data_model_loaded
-                try:
-                    syntax_validator.validate_syntax([mdata])
-                    syntax_errors = list(syntax_validator.errors)
-                except _NacValidationError as validation_exc:
-                    syntax_errors = list(getattr(validation_exc, 'errors', None) or [str(validation_exc)])
+            syntax_validator.data = data_model_loaded
+            try:
+                syntax_validator.validate_syntax([mdata])
+                syntax_errors = list(syntax_validator.errors)
+            except _NacValidationError as validation_exc:
+                syntax_errors = list(getattr(validation_exc, 'errors', None) or [str(validation_exc)])
 
-                if syntax_errors:
-                    results['failed'] = True
-                    results['msg'] = "".join(error + "\n" for error in syntax_errors)
-                    return results
+            if syntax_errors:
+                results['failed'] = True
+                results['msg'] = "".join(error + "\n" for error in syntax_errors)
+                return _without_data(results)
 
         for rules_item in rules_list:
             if not rules_item:
@@ -414,4 +415,4 @@ class ActionModule(ActionBase):
                 results['msg'] = msg
                 break
 
-        return results
+        return _without_data(results) if results['failed'] else results

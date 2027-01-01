@@ -71,7 +71,7 @@ The `env_var_` prefix instructs NaC to resolve a value from an environment varia
 
 ### How It Works
 
-Any string value in the data model that contains `env_var_` is resolved by NaC VXLAN. The string is replaced with the value of the corresponding environment variable.
+Any free text value in the data model that contains `env_var_` is resolved by NaC VXLAN. The string is replaced with the value of the corresponding environment variable.
 
 * Resolution is global. Any string in the data model that contains `env_var_` followed by word characters (`env_var_\w+`) is treated as a token, not only known secret fields. This allows `env_var_` to work inside freeform blocks, but it also means ordinary text that happens to contain the prefix is rewritten.
 * Variable names in YAML must exactly match the environment variable names (including the env_var_ prefix).
@@ -141,6 +141,8 @@ tacacs-server timeout 20
 This pattern works in any freeform field (`aaa_freeform`, `banner_freeform`, `bootstrap_freeform`, `intra_fabric_link_freeform`, `freeform_config`, etc.) and supports multiple `env_var_` tokens in the same block.
 
 ### Limitations
+
+* `env_var_` references only work in fields that accept free text, such as passwords, keys and freeform blocks. The data model is validated against its schema before the references are resolved, so fields with a specific format (for example IP addresses, BGP AS numbers, numbers, booleans or fixed choices) reject them.
 
 * The `env_var_` lookup mechanism is not supported for policies referencing a file.
 

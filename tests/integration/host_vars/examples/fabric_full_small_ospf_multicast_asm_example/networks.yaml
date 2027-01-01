@@ -177,20 +177,14 @@ vxlan:
         trm_enable: true
         netflow_enable: true
         vlan_netflow_monitor: nac-monitor1
-        network_attach_group: leaf2
+        network_attach_group: leaf1_leaf2
 
     network_attach_groups:
       - name: all_leaf
         switches:
-          - {hostname: << leaf1_ip >>, ports: [Ethernet1/13, Ethernet1/14]}
-          - {hostname: << leaf2_ip >>, ports: [Ethernet1/13, Ethernet1/14]}
+          - {hostname: << leaf1_hostname >>, ports: [Ethernet1/13, Ethernet1/14]}
+          - {hostname: << leaf2_hostname >>, ports: [Ethernet1/13, Ethernet1/14]}
       - name: leaf1_leaf2
         switches:
-          - {hostname: << leaf1_ip >>, ports: []}
-          - {hostname: << leaf2_ip >>, ports: []}
-      - name: leaf1
-        switches:
-          - {hostname: << leaf1_ip >>, ports: []}
-      - name: leaf2
-        switches:
-          - {hostname: << leaf2_ip >>, ports: []}
+          - {hostname: << leaf1_hostname >>, ports: []}
+          - {hostname: << leaf2_hostname >>, ports: []}

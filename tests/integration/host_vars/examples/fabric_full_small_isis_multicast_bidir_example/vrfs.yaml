@@ -38,6 +38,13 @@ vxlan:
         vlan_id: 2003
         vrf_attach_group: leaf1_leaf2
 
+      - name: NetAsCodeVrf4
+        vrf_id: 150004
+        vlan_id: 2004
+        vrf_int_mtu: 9000
+        loopback_route_tag: 54321
+        vrf_attach_group: leaf1_leaf2
+
       - name: NetAsCodeVrf5
         vrf_id: 150005
         vlan_id: 2005
@@ -52,6 +59,20 @@ vxlan:
         vrf_description: NetAsCodeVrf6_No_TRM_No_NetFlow
         trm_enable: false
         netflow_enable: false
+        vrf_attach_group: leaf1_leaf2
+
+      - name: NetAsCodeVrf7
+        vrf_id: 150007
+        vlan_id: 2007
+        vrf_description: NetAsCodeVrf7_No_TRM
+        trm_enable: false
+        vrf_attach_group: leaf1_leaf2
+
+      - name: NetAsCodeVrf8
+        vrf_id: 150008
+        vlan_id: 2008
+        vrf_description: NetAsCodeVrf8_No_TRM
+        trm_enable: false
         vrf_attach_group: leaf1_leaf2
 
       - name: NetAsCodeVrf9
@@ -92,12 +113,9 @@ vxlan:
         no_rp: false
         overlay_multicast_group: ""
         redist_direct_routemap: ""
-        rp_address: 192.168.1.1
         rp_external: false
-        rp_loopback_id: 2
-        trm_enable: true
+        trm_enable: false
         trm_bgw_msite: false
-        underlay_mcast_ip: "224.1.1.1"
         vrf_attach_group: all_leaf
 
       - name: NetAsCodeVrf_Full
@@ -135,15 +153,9 @@ vxlan:
     vrf_attach_groups:
       - name: all_leaf
         switches:
-          - {hostname: << leaf1_ip >>}
-          - {hostname: << leaf2_ip >>}
+          - {hostname: << leaf1_hostname >>}
+          - {hostname: << leaf2_hostname >>}
       - name: leaf1_leaf2
         switches:
-          - {hostname: << leaf1_ip >>}
-          - {hostname: << leaf2_ip >>}
-      - name: leaf1
-        switches:
-          - {hostname: << leaf1_ip >>}
-      - name: leaf2
-        switches:
-          - {hostname: << leaf2_ip >>}
+          - {hostname: << leaf1_hostname >>}
+          - {hostname: << leaf2_hostname >>}
