@@ -181,18 +181,12 @@ vxlan:
     network_attach_groups:
       - name: all_leaf
         switches:
-          - {hostname: << leaf1_ip >>, ports: [Ethernet1/13, Ethernet1/14]}
-          - {hostname: << leaf2_ip >>, ports: [Ethernet1/13, Ethernet1/14]}
-          - {hostname: << leaf3_ip >>, ports: [Ethernet1/13, Ethernet1/14]}
-          - {hostname: << leaf4_ip >>, ports: [Ethernet1/13, Ethernet1/14]}
-          - {hostname: << border_ip >>, ports: []}
+          - {hostname: << leaf1_hostname >>, ports: [Ethernet1/13, Ethernet1/14]}
+          - {hostname: << leaf2_hostname >>, ports: [Ethernet1/13, Ethernet1/14]}
+          - {hostname: << leaf3_hostname >>, ports: [Ethernet1/13, Ethernet1/14]}
+          - {hostname: << leaf4_hostname >>, ports: [Ethernet1/13, Ethernet1/14]}
+          - {hostname: << border_hostname >>, ports: []}
       - name: leaf1_leaf2
         switches:
-          - {hostname: << leaf1_ip >>, ports: []}
-          - {hostname: << leaf2_ip >>, ports: []}
-      - name: leaf1
-        switches:
-          - {hostname: << leaf1_ip >>, ports: []}
-      - name: leaf2
-        switches:
-          - {hostname: << leaf2_ip >>, ports: []}
+          - {hostname: << leaf1_hostname >>, ports: []}
+          - {hostname: << leaf2_hostname >>, ports: []}

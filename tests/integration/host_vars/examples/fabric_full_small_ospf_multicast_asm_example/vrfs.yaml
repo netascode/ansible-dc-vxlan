@@ -172,15 +172,9 @@ vxlan:
     vrf_attach_groups:
       - name: all_leaf
         switches:
-          - {hostname: << leaf1_ip >>}
-          - {hostname: << leaf2_ip >>}
+          - {hostname: << leaf1_hostname >>}
+          - {hostname: << leaf2_hostname >>}
       - name: leaf1_leaf2
         switches:
-          - {hostname: << leaf1_ip >>}
-          - {hostname: << leaf2_ip >>}
-      - name: leaf1
-        switches:
-          - {hostname: << leaf1_ip >>}
-      - name: leaf2
-        switches:
-          - {hostname: << leaf2_ip >>}
+          - {hostname: << leaf1_hostname >>}
+          - {hostname: << leaf2_hostname >>}

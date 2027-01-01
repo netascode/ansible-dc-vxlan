@@ -3,8 +3,10 @@ Role Name: cisco.nac_dc_vxlan.validate
 
 This role is used to validate service model data against the following:
 
-* Service Model Data Schema
+* Service Model Data Schema, shipped with the collection in [nac/schema.yaml](https://github.com/netascode/ansible-dc-vxlan/blob/develop/nac/schema.yaml)
 * Service Model Data Integrity Rules
+
+The schema is always applied and cannot be replaced. Unknown keys and values of the wrong type or format fail the role.
 
 Requirements
 ------------

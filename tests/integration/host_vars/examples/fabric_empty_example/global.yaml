@@ -21,18 +21,21 @@
 
 ---
 vxlan:
-  global:
+  fabric:
     name: << fabric_name >>
-    bgp_asn: 787878
-    route_reflectors: 4
-    anycast_gateway_mac: 20:20:00:00:00:aa
-    auth_proto: MD5
-    vpc:
-      peer_link_vlan: 3600
-      peer_keep_alive: management
-      auto_recovery_time: 300
-      delay_restore_time: 175
-      peer_link_port_channel_id: 555
-      advertise_pip: false
-      advertise_pip_border_only: true
-      domain_id_range: 1-100
+    type: VXLAN_EVPN
+  global:
+    ibgp:
+      bgp_asn: "787878"
+      route_reflectors: 4
+      anycast_gateway_mac: 20:20:00:00:00:aa
+      auth_proto: MD5
+      vpc:
+        peer_link_vlan: 3600
+        peer_keep_alive: management
+        auto_recovery_time: 300
+        delay_restore_time: 175
+        peer_link_port_channel_id: 555
+        advertise_pip: false
+        advertise_pip_border_only: true
+        domain_id_range: 1-100

@@ -34,5 +34,3 @@ vxlan:
         fabric_peering: false
         domain_id: 100
         vtep_vip: "10.10.88.1"
-        vpc_interfaces:
-          - vpc_id: 30

@@ -45,7 +45,6 @@
 
 - name: Perform Required Syntax and Semantic Model Validation
   cisco.nac_dc_vxlan.common.nac_dc_validate:
-    schema: "{{ schema_path | default('', true) }}"
     mdata: "{{ data_path }}"
     rules: "{{ rules_path | default('', true) }}"
     enhanced_rules: "{{ enhanced_rules_path | default('', true) }}"

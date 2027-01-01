@@ -1,0 +1,2280 @@
+---
+vxlan: include('vxlan', required=False)
+defaults: any(required=False)
+---
+vxlan:
+  fabric: include('fabric', required=False)
+  global: include('global', required=False)
+  topology: include('topology', required=False)
+  underlay: include('underlay', required=False)
+  overlay: include('overlay', required=False)
+  overlay_extensions: include('overlay_extension', required=False)
+  policy: include('policy', required=False)
+  multisite: include('multisite', required=False)
+
+fabric:
+  name: regex('^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
+  type: enum('VXLAN_EVPN', 'MSD', 'MCFG', 'ISN', 'External', 'eBGP_VXLAN')
+
+multisite:
+  child_fabrics: list(include('multisite_child_fabric'), required=False)
+  layer2_vni_range: include('vni_ranges', required=False)
+  layer3_vni_range: include('vni_ranges', required=False)
+  overlay: include('multisite_overlay', required=False)
+  anycast_gateway_mac: >
+    any(
+      regex('^[a-f0-9]{1}\.[a-f0-9]{1}\.[a-f0-9]{1}$', required=False),
+      regex('^[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}$', required=False),
+      regex('^[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}$', required=False),
+      regex('^[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}$', required=False),
+      required=False
+    )
+  vtep_loopback_id: int(min=0, max=1023, required=False)
+  bgw_ip_tag: int(min=0, max=4294967295, required=False)
+  enable_ipv6_underlay: bool(required=False)
+  overlay_dci: include('multisite_overlay_dci', required=False)
+  ipv4_vtep_loopback_range: ip(version=4, required=False)
+  ipv6_vtep_loopback_range: ip(version=6, required=False)
+  isn: include('multisite_isn', required=False)
+
+multisite_overlay_dci:
+  deployment_method: enum('Manual', 'Centralized_To_Route_Server', 'Direct_To_BGWS', required=False)
+  ipv4_dci_subnet_range: ip(version=4, required=False)
+  ipv4_dci_subnet_mask: int(min=8, max=31, required=False)
+  ipv6_dci_subnet_range: ip(version=6, required=False)
+  ipv6_dci_subnet_mask: int(min=1, max=128, required=False)
+  route_server: include('multisite_overlay_dci_route_server', required=False)
+  underlay_autoconfig: bool(required=False)
+  enable_bgp_send_community: bool(required=False)
+  enable_bgp_log_neighbor_change: bool(required=False)
+  enable_bgp_bfd: bool(required=False)
+  delay_restore: int(min=30, max=1000, required=False)
+  enable_ebgp_password: bool(required=False)
+  ebgp_password: str(required=False)
+  ebgp_password_encryption_type: enum(3, 6, 7, required=False)
+  enable_trm: bool(required=False)
+
+multisite_overlay_dci_route_server:
+  peers: list(include('multisite_overlay_dci_route_server_peer_list'), required=False)
+  redistribute_direct: bool(required=False)
+  ip_tag: int(min=0, max=4294967295, required=False)
+
+multisite_overlay_dci_route_server_peer_list:
+  ip_address: ip()
+  bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"')
+
+multisite_child_fabric:
+  name: str()
+  bgw_anycast_vip_ipv4: ip(version=4, required=False)
+  cluster: str(required=False)
+
+multisite_isn:
+  bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"')
+  auth_proto: enum('MD5', 'SHA', 'MD5_DES', 'MD5_AES', 'SHA_DES', 'SHA_AES', required=False)
+  sub_int_range: str(required=False)
+  enable_nxapi_http: bool(required=False)
+  nxapi_http_port: int(required=False)
+  enable_nxapi_https: bool(required=False)
+  nxapi_https_port: int(required=False)
+  ptp: include('ptp_no_vlan_id', required=False)
+  netflow: include('common_netflow', required=False)
+  bootstrap: include('bootstrap', required=False)
+
+global:
+  ebgp: include('global_ebgp', required=False)
+  ibgp: include('global_ibgp', required=False)
+  external: include('global_external', required=False)
+
+vrf_vtep_loopback:
+  ipv4: include('vrf_vtep_loopback_ipv4', required=False)
+  ipv6: include('vrf_vtep_loopback_ipv6', required=False)
+
+vrf_vtep_loopback_ipv4:
+  auto_provision: bool(required=False)
+  pool: ip(version=4, required=False)
+
+vrf_vtep_loopback_ipv6:
+  auto_provision: bool(required=False)
+  pool: ip(version=6, required=False)
+
+global_ebgp:
+  spine_bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"')
+  super_spine_bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"', required=False)
+  bgp_asn_mode: enum('Multi-AS', 'Same-Tier-AS', required=False)
+  leaf_bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"', required=False)
+  border_bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"', required=False)
+  leaf_same_bgp_asn: bool(required=False)
+  bgp_asn_auto_allocation: bool(required=False)
+  anycast_gateway_mac: >
+    any(
+      regex('^[a-f0-9]{1}\.[a-f0-9]{1}\.[a-f0-9]{1}$', required=False),
+      regex('^[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}$', required=False),
+      regex('^[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}$', required=False),
+      regex('^[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}$', required=False),
+      required=False
+    )
+  overlay_mode: enum('cli', 'config-profile', required=False)
+  greenfield_cleanup: enum('Enable', 'Disable', required=False)
+  layer2_vni_range: include('vni_ranges', required=False)
+  layer3_vni_range: include('vni_ranges', required=False)
+  layer2_vlan_range: include('vlan_ranges', required=False)
+  layer3_vlan_range: include('vlan_ranges', required=False)
+  enable_l3_vni_no_vlan: bool(required=False)
+  vrf_vtep_loopback: include('vrf_vtep_loopback', required=False)
+  vrf_vtep_unique_loopback: include('vrf_vtep_loopback', required=False)
+  multisite_site_id: int(min=1, max=281474976710655, required=False)
+  vpc: include('vpc', required=False)
+  ptp: include('ptp_no_vlan_id', required=False)
+  snmp_server_host_trap: bool(required=False)
+  enable_nxapi_http: bool(required=False)
+  nxapi_http_port: int(required=False)
+  enable_nxapi_https: bool(required=False)
+  nxapi_https_port: int(required=False)
+  enable_pvlan: bool(required=False)
+  auth_proto: enum('MD5', 'SHA', 'MD5_DES', 'MD5_AES', 'SHA_DES', 'SHA_AES', required=False)
+  dns_servers: list(include('common_dns_server'), min=0, max=4, required=False)
+  ntp_servers: list(include('common_ntp_server'), min=0, max=4, required=False)
+  syslog_servers: list(include('common_syslog_server'), min=0, max=4, required=False)
+  netflow: include('common_netflow', required=False)
+  bootstrap: include('bootstrap', required=False)
+  aaa_freeform: str(required=False)
+  banner_freeform: str(required=False)
+  leaf_pre_interface_freeform: str(required=False)
+  leaf_post_interface_freeform: str(required=False)
+  spine_pre_interface_freeform: str(required=False)
+  spine_post_interface_freeform: str(required=False)
+  tor_pre_interface_freeform: str(required=False)
+  tor_post_interface_freeform: str(required=False)
+  intra_fabric_link_freeform: str(required=False)
+
+global_ibgp:
+  bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"')
+  route_reflectors: enum(2, 4, required=False)
+  anycast_gateway_mac: >
+    any(
+      regex('^[a-f0-9]{1}\.[a-f0-9]{1}\.[a-f0-9]{1}$', required=False),
+      regex('^[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}$', required=False),
+      regex('^[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}$', required=False),
+      regex('^[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}$', required=False),
+      required=False
+    )
+  overlay_mode: enum('cli', 'config-profile', required=False)
+  greenfield_cleanup: enum('Enable', 'Disable', required=False)
+  layer2_vni_range: include('vni_ranges', required=False)
+  layer3_vni_range: include('vni_ranges', required=False)
+  layer2_vlan_range: include('vlan_ranges', required=False)
+  layer3_vlan_range: include('vlan_ranges', required=False)
+  enable_l3_vni_no_vlan: bool(required=False)
+  vrf_vtep_loopback: include('vrf_vtep_loopback', required=False)
+  vrf_vtep_unique_loopback: include('vrf_vtep_loopback', required=False)
+  multisite_site_id: int(min=1, max=281474976710655, required=False)
+  vpc: include('vpc', required=False)
+  ptp: include('ptp_with_vlan_id', required=False)
+  snmp_server_host_trap: bool(required=False)
+  enable_nxapi_http: bool(required=False)
+  nxapi_http_port: int(required=False)
+  enable_nxapi_https: bool(required=False)
+  nxapi_https_port: int(required=False)
+  enable_pvlan: bool(required=False)
+  spanning_tree: include('common_spanning_tree', required=False)
+  auth_proto: enum('MD5', 'SHA', 'MD5_DES', 'MD5_AES', 'SHA_DES', 'SHA_AES', required=False)
+  dns_servers: list(include('common_dns_server'), min=0, max=4, required=False)
+  ntp_servers: list(include('common_ntp_server'), min=0, max=4, required=False)
+  syslog_servers: list(include('common_syslog_server'), min=0, max=4, required=False)
+  netflow: include('common_netflow', required=False)
+  bootstrap: include('bootstrap', required=False)
+  tcam_allocation: bool(required=False)
+  spine_ibgp_peer_template_freeform: str(required=False)
+  leaf_ibgp_peer_template_freeform: str(required=False)
+  aaa_freeform: str(required=False)
+  banner_freeform: str(required=False)
+  leaf_pre_interface_freeform: str(required=False)
+  leaf_post_interface_freeform: str(required=False)
+  spine_pre_interface_freeform: str(required=False)
+  spine_post_interface_freeform: str(required=False)
+  tor_pre_interface_freeform: str(required=False)
+  tor_post_interface_freeform: str(required=False)
+  intra_fabric_link_freeform: str(required=False)
+  mpls_handoff: include('mpls_handoff', required=False)
+  heartbeat_interval: int(min=150, max=5000, required=False)
+  enable_ngoam: bool(required=False)
+
+global_external:
+  bgp_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"')
+  enable_nxapi_http: bool(required=False)
+  nxapi_http_port: int(required=False)
+  enable_nxapi_https: bool(required=False)
+  nxapi_https_port: int(required=False)
+  auth_proto: enum('MD5', 'SHA', 'MD5_DES', 'MD5_AES', 'SHA_DES', 'SHA_AES', required=False)
+  ptp: include('ptp_no_vlan_id', required=False)
+  snmp_server_host_trap: bool(required=False)
+  netflow: include('common_netflow', required=False)
+  bootstrap: include('bootstrap', required=False)
+  aaa_freeform: str(required=False)
+
+bootstrap:
+  enable_bootstrap: bool(required=False)
+  enable_local_dhcp_server: bool(required=False)
+  dhcp_version: enum('DHCPv4', 'DHCPv6', required=False)
+  dhcp_v4: include('bootstrap_dhcp4', required=False)
+  dhcp_v6: include('bootstrap_dhcp6', required=False)
+  enable_cdp_mgmt: bool(required=False)
+  bootstrap_freeform: str(required=False)
+
+bootstrap_dhcp4:
+  scope_start_address: ip(version=4)
+  scope_end_address: ip(version=4)
+  switch_mgmt_default_gw: ip(version=4)
+  mgmt_prefix: int(min=8, max=30)
+  multi_subnet_scope: regex(r'^[ \t]*(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}[ \t]*,[ \t]*(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}[ \t]*,[ \t]*(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}[ \t]*,[ \t]*(?:[89]|[12]\d|30)[ \t]*(?:\n[ \t]*(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}[ \t]*,[ \t]*(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}[ \t]*,[ \t]*(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}[ \t]*,[ \t]*(?:[89]|[12]\d|30)[ \t]*)*$', name='multi_subnet_scope must be one or more lines of "Start_IP, End_IP, Gateway, Prefix" (IPv4, prefix 8-30)', required=False)
+  domain_name: str(required=False)
+
+bootstrap_dhcp6:
+  scope_start_address: ip(version=6)
+  scope_end_address: ip(version=6)
+  switch_mgmt_default_gw: ip(version=6)
+  mgmt_prefix: int(min=64, max=126)
+  multi_subnet_scope: regex(r'^[ \t]*[0-9A-Fa-f:]+[ \t]*,[ \t]*[0-9A-Fa-f:]+[ \t]*,[ \t]*[0-9A-Fa-f:]+[ \t]*,[ \t]*(?:6[4-9]|[7-9]\d|1[01]\d|12[0-6])[ \t]*(?:\n[ \t]*[0-9A-Fa-f:]+[ \t]*,[ \t]*[0-9A-Fa-f:]+[ \t]*,[ \t]*[0-9A-Fa-f:]+[ \t]*,[ \t]*(?:6[4-9]|[7-9]\d|1[01]\d|12[0-6])[ \t]*)*$', name='multi_subnet_scope must be one or more lines of "Start_IP, End_IP, Gateway, Prefix" (IPv6, prefix 64-126)', required=False)
+  domain_name: str(required=False)
+
+vni_ranges:
+  from: int(min=1, max=16777214)
+  to: int(min=1, max=16777214, required=False)
+
+vlan_ranges:
+  from: int(min=2, max=4094)
+  to: int(min=2, max=4094, required=False)
+
+common_spanning_tree:
+  root_bridge_protocol: enum('rpvst+', 'mst', 'unmanaged')
+  vlan_range: list(include('common_spanning_tree_vlan_range'), required=False)
+  mst_instance_range: list(include('common_spanning_tree_mst_instance_range'), required=False)
+  bridge_priority: enum(0, 4096, 8192, 12288, 16384, 20480, 24576, 28672, 32768, 36864, 40960, 45056, 49152, 53248, 57344, 61440, required=False)
+
+common_spanning_tree_vlan_range:
+  from: int(min=1, max=3967)
+  to: int(min=1, max=3967, required=False)
+
+common_spanning_tree_mst_instance_range:
+  from: int(min=0, max=4094)
+  to: int(min=0, max=4094, required=False)
+
+common_dns_server:
+  ip_address: ip()
+  vrf: str()
+
+common_ntp_server:
+  ip_address: ip()
+  vrf: str()
+
+common_syslog_server:
+  ip_address: ip()
+  vrf: str()
+  severity: int(min=0, max=7)
+
+common_netflow:
+  enable: bool(required=False)
+  exporter: list(include('common_netflow_exporter'), required=False)
+  record: list(include('common_netflow_record'), required=False)
+  monitor: list(include('common_netflow_monitor'), required=False)
+
+common_netflow_exporter:
+  name: str()
+  ip_address: ip()
+  vrf: str(required=False)
+  source_interface: regex(r'(?i)^(?:mgmt0|(?:e|eth(?:ernet)?)\d(?:/\d+){1,2}(?:\.\d{1,4})?)$')
+  udp_port: int(min=1, max=65535)
+
+common_netflow_record:
+  name: str()
+  template: enum('netflow_ipv4_record', 'netflow_l2_record')
+  layer2: bool(required=False)
+
+common_netflow_monitor:
+  name: str()
+  record: str()
+  exporter1: str()
+  exporter2: str(required=False)
+
+mpls_handoff:
+  enable: bool(required=False)
+  loopback_id: int(min=0, max=1023, required=False)
+  loopback_ip_range: ip(version=4, required=False)
+  isis_net_area_number: regex('^[0-9a-fA-F]{4}$', required=False)
+
+vpc:
+  peer_link_vlan: int(min=2, max=3967, required=False)
+  peer_keep_alive: enum('loopback', 'management', required=False)
+  auto_recovery_time: int(min=240, max=3600,required=False)
+  delay_restore_time: int(min=1, max=3600, required=False)
+  peer_link_port_channel_id: int(min=1, max=4096, required=False)
+  ipv6_nd_sync: bool(required=False)
+  advertise_pip: bool(required=False)
+  advertise_pip_border_only: bool(required=False)
+  advertise_pip_border_gateway: bool(required=False)
+  domain_id_range: str(required=False)
+  fabric_vpc_qos: bool(required=False)
+  fabric_vpc_qos_policy_name: str(required=False)
+
+ptp_with_vlan_id:
+  enable: bool(required=False)
+  domain_id: int(min=0, max=127, required=False)
+  lb_id: int(min=0, max=1023, required=False)
+  vlan_id: int(min=2, max=3967, required=False)
+
+ptp_no_vlan_id:
+  enable: bool(required=False)
+  domain_id: int(min=0, max=127, required=False)
+  lb_id: int(min=0, max=1023, required=False)
+
+topology:
+  switches: list(include('topology_switch'), required=False)
+  vpc_peers: list(include('topology_vpc_peer'), required=False)
+  tor_peers: list(include('topology_tor_peer'), required=False)
+  fabric_links: list(include('topology_fabric_link'), required=False)
+  edge_connections: list(include('topology_edge_connection'), required=False)
+
+topology_vpc_peer:
+  peer1: str()
+  peer1_peerlink_interfaces: list(include('topology_peer1_peerlink_interface'), required=False)
+  peer2: str()
+  peer2_peerlink_interfaces: list(include('topology_peer2_peerlink_interface'), required=False)
+  fabric_peering: bool(required=False)
+  domain_id: int(min=1, max=1000, required=False)
+  vtep_vip: ip(required=False)
+  keepalive_hold_time: int(min=3, max=10, required=False)
+  peer1_keepalive_ipv4: ip(required=False)
+  peer2_keepalive_ipv4: ip(required=False)
+  peer1_domain_conf: str(required=False)
+  peer2_domain_conf: str(required=False)
+  keepalive_vrf: str(required=False)
+
+topology_tor_peer:
+  pairing_id: str(required=False)
+  parent_leaf1: str()
+  parent_leaf2: str(required=False)
+  tor1: str()
+  tor2: str(required=False)
+
+topology_peer1_peerlink_interface:
+  name: regex(r'^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$', ignore_case=True)
+
+topology_peer2_peerlink_interface:
+  name: regex(r'^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$', ignore_case=True)
+
+topology_fabric_link:
+  source_device: str()
+  source_interface: regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}|vlan(?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]|409[0-4]:?)$')
+  source_description: str(required=False)
+  dest_device: str()
+  dest_interface: regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}|vlan(?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]|409[0-4]:?)$')
+  destination_description: str(required=False)
+  template: str(required=False)
+  admin_state: bool(required=False)
+  mtu: int(min=1500, max=9216, required=False)
+  ipv4: include('topology_fabric_link_ipv4', required=False)
+  peer1_freeform: str(required=False)
+  peer2_freeform: str(required=False)
+
+topology_fabric_link_ipv4:
+  subnet: ip(version=4)
+  source_ipv4: ip(version=4)
+  dest_ipv4: ip(version=4)
+
+topology_edge_connection:
+  dest_fabric: str()
+  dest_device: str()
+  dest_interface: str(required=False)
+  source_device: str()
+  source_interface: str()
+  source_interface_enabled: bool(required=False)
+  source_interface_mtu: int(min=1500, max=9216, required=False)
+  local_ip: ip(version=4)
+  neighbor_ip: ip(version=4)
+  bgp_section: include('topology_edge_connection_ebgp', required=False)
+
+topology_edge_connection_ebgp:
+  bgp_password_enable: bool(required=False)
+  bgp_password: str(required=False)
+  neighbor_asn: regex(r'^(?:\d{1,10}|\d{1,5}\.\d{1,5})$', name='quoted BGP AS number, such as "65001" or "65000.1"')
+  routing_tag: int(min=0, max=4294967295, required=False)
+  description: str(required=False)
+  peer_template_freeform: str(required=False)
+  interface_freeform: str(required=False)
+  bgp_freeform: str(required=False)
+
+topology_switch:
+  name: str()
+  serial_number: regex('^[a-zA-Z0-9_.:-]{1,16}$', required=False)
+  role: enum('spine', 'leaf', 'border', 'border_spine', 'border_gateway', 'border_gateway_spine', 'super_spine', 'border_super_spine', 'border_gateway_super_spine', 'tor', 'core_router', 'edge_router', required=False)
+  management: include('topology_switch_management', required=False)
+  poap: include('poap', required=False)
+  routing_loopback_id: int(min=0, max=1023, required=False)
+  vtep_loopback_id: int(min=0, max=1023, required=False)
+  interface_breakouts: list(include('topology_switch_interface_breakouts'), required=False)
+  interfaces: >
+    list(
+    any(
+        include('topology_switch_access_interface'),
+        include('topology_switch_trunk_interface'),
+        include('topology_switch_access_po_interface'),
+        include('topology_switch_trunk_po_interface'),
+        include('topology_switch_routed_interface'),
+        include('topology_switch_routed_sub_interface'),
+        include('topology_switch_routed_po_interface'),
+        include('topology_switch_loopback_interface'),
+        include('topology_switch_dot1q_host_interface'),
+        include('topology_switch_dot1q_po_interface'),
+        include('topology_switch_svi_interface'),
+        include('topology_switch_pvlan_interface'),
+        include('topology_switch_pvlan_po_interface'),
+      ), required=False
+    )
+
+topology_switch_management:
+  default_gateway_v4: ip(version=4, required=False)
+  default_gateway_v6: ip(version=6, required=False)
+  management_ipv4_address: ip(version=4, required=False)
+  management_ipv6_address: ip(version=6, required=False)
+  subnet_mask_ipv4: int(min=8, max=30, required=False)
+  subnet_mask_ipv6: int(min=16, max=128, required=False)
+  username: str(required=False)
+  password: str(required=False)
+
+poap:
+  bootstrap: bool(required=False)
+  preprovision: include('preprovision', required=False)
+  discovery_creds: bool(required=False)
+  discovery_username: str(required=False)
+  discovery_password: str(required=False)
+
+preprovision:
+  serial_number: regex('^[a-zA-Z0-9_.:-]{1,16}$', required=False)
+  model: str()
+  version: str()
+  modulesModel: list(str())
+
+topology_switch_interface_breakouts:
+  module: int(min=0, max=32,required=False)
+  from: int(min=0, max=256,required=False)
+  to: int(min=0, max=256,required=False)
+  map: enum('10g-4x', '25g-4x', '50g-2x', '50g-4x', '100g-2x', '100g-2x-pam4', '100g-4x', '200g-2x', required=False)
+  enable_during_bootstrap: bool(required=False)
+
+topology_switch_access_interface:
+  name: regex(r'^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$', ignore_case=True)
+  mode: enum('access')
+  description: str(required=False, max=256)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  enable_cdp: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  bandwidth: int(min=1, max=100000000, required=False)
+  inherit_bandwidth: int(min=1, max=100000000, required=False)
+  negotiate_auto: bool(required=False)
+  spanning_tree_link_type: enum('auto', 'point_to_point', 'shared', required=False)
+  bpdu_filter: enum('enable', 'disable', 'none', required=False)
+  debounce_timer: int(min=0, max=20000, required=False)
+  debounce_linkup_timer: int(min=1000, max=10000, required=False)
+  enable_errdisable_acl: bool(required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  access_vlan: int(min=1, max=4094, required=False)
+  spanning_tree_portfast: bool(required=False)
+  spanning_tree_port_type: enum('network', 'normal', 'none', required=False)
+  enable_bpdu_guard: bool(required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  enable_qos_stats: bool(required=False)
+  queuing_policy: str(required=False)
+  enable_queuing_stats: bool(required=False)
+  monitor: bool(required=False)
+  freeform_config: str(required=False)
+  fec: enum('auto', 'fc-fec', 'off', 'rs-cons16', 'rs-fec', 'rs-ieee', required=False)
+  enable_storm_control: bool(required=False)
+  storm_control_action: enum('shutdown', 'trap', 'default', required=False)
+  storm_control_broadcast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_broadcast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_multicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_multicast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_unicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_unicast_level_pps: int(min=0, max=200000000, required=False)
+  flow_control_receive: bool(required=False)
+  flow_control_send: bool(required=False)
+  acl_filter: str(required=False)
+  logging_event_port_link_status: bool(required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_trunk_interface:
+  name: regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$')
+  mode: enum('trunk')
+  description: str(required=False, max=256)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  enable_cdp: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  bandwidth: int(min=1, max=100000000, required=False)
+  inherit_bandwidth: int(min=1, max=100000000, required=False)
+  negotiate_auto: bool(required=False)
+  spanning_tree_link_type: enum('auto', 'point_to_point', 'shared', required=False)
+  bpdu_filter: enum('enable', 'disable', 'none', required=False)
+  enable_vlan_mapping: bool(required=False)
+  vlan_mapping: list(include('topology_switch_vlan_mapping'), required=False)
+  debounce_timer: int(min=0, max=20000, required=False)
+  debounce_linkup_timer: int(min=1000, max=10000, required=False)
+  enable_errdisable_acl: bool(required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  trunk_allowed_vlans: list(include('topology_switch_trunk_allowed_vlans_range'), required=False)
+  spanning_tree_portfast: bool(required=False)
+  spanning_tree_port_type: enum('network', 'normal', 'none', required=False)
+  enable_bpdu_guard: bool(required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  native_vlan: int(min=1, max=4094, required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  enable_qos_stats: bool(required=False)
+  queuing_policy: str(required=False)
+  enable_queuing_stats: bool(required=False)
+  monitor: bool(required=False)
+  freeform_config: str(required=False)
+  fec: enum('auto', 'fc-fec', 'off', 'rs-cons16', 'rs-fec', 'rs-ieee', required=False)
+  enable_storm_control: bool(required=False)
+  storm_control_action: enum('shutdown', 'trap', 'default', required=False)
+  storm_control_broadcast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_broadcast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_multicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_multicast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_unicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_unicast_level_pps: int(min=0, max=200000000, required=False)
+  flow_control_receive: bool(required=False)
+  flow_control_send: bool(required=False)
+  acl_filter: str(required=False)
+  guard_mode: enum('root','none','loop','no',required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_access_po_interface:
+  name: regex(r'(?i)^(po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$')
+  mode: enum('access')
+  description: str(required=False, max=256)
+  copy_description: bool(required=False)
+  vpc_id: int(min=1, max=4906, required=False)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  enable_cdp: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  bandwidth: int(min=1, max=100000000, required=False)
+  inherit_bandwidth: int(min=1, max=100000000, required=False)
+  negotiate_auto: bool(required=False)
+  spanning_tree_link_type: enum('auto', 'point_to_point', 'shared', required=False)
+  bpdu_filter: enum('enable', 'disable', 'none', required=False)
+  spanning_tree_portfast: bool(required=False)
+  enable_bpdu_guard: bool(required=False)
+  pc_mode: enum('active', 'on', 'passive', required=False)
+  members: list(regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$'), min=0, max=16)
+  access_vlan: int(min=1, max=4094, required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  disable_lacp_suspend_individual: bool(required=False)
+  enable_lacp_vpc_convergence: bool(required=False)
+  lacp_port_priority: int(min=1, max=65535, required=False)
+  lacp_rate: enum('normal', 'fast', required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  queuing_policy: str(required=False)
+  monitor: bool(required=False)
+  freeform_config: str(required=False)
+  enable_storm_control: bool(required=False)
+  storm_control_action: enum('shutdown', 'trap', 'default', required=False)
+  storm_control_broadcast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_broadcast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_multicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_multicast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_unicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_unicast_level_pps: int(min=0, max=200000000, required=False)
+  spanning_tree_port_type: enum('network', 'normal', 'none', required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  enable_qos_stats: bool(required=False)
+  enable_queuing_stats: bool(required=False)
+  acl_filter: str(required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_trunk_po_interface:
+  name: regex(r'(?i)^(po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$')
+  mode: enum('trunk','vpc_peer_link')
+  description: str(required=False, max=256)
+  copy_description: bool(required=False)
+  vpc_id: int(min=1, max=4906, required=False)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  enable_cdp: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  bandwidth: int(min=1, max=100000000, required=False)
+  inherit_bandwidth: int(min=1, max=100000000, required=False)
+  negotiate_auto: bool(required=False)
+  spanning_tree_link_type: enum('auto', 'point_to_point', 'shared', required=False)
+  bpdu_filter: enum('enable', 'disable', 'none', required=False)
+  enable_vlan_mapping: bool(required=False)
+  vlan_mapping: list(include('topology_switch_vlan_mapping'), required=False)
+  spanning_tree_portfast: bool(required=False)
+  enable_bpdu_guard: bool(required=False)
+  pc_mode: enum('active', 'on', 'passive', required=False)
+  members: list(regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$'), min=0, max=16)
+  trunk_allowed_vlans: list(include('topology_switch_trunk_allowed_vlans_range'), required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  native_vlan: int(min=1, max=4094, required=False)
+  disable_lacp_suspend_individual: bool(required=False)
+  enable_lacp_vpc_convergence: bool(required=False)
+  lacp_port_priority: int(min=1, max=65535, required=False)
+  lacp_rate: enum('normal', 'fast', required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  queuing_policy: str(required=False)
+  monitor: bool(required=False)
+  freeform_config: str(required=False)
+  enable_storm_control: bool(required=False)
+  storm_control_action: enum('shutdown', 'trap', 'default', required=False)
+  storm_control_broadcast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_broadcast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_multicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_multicast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_unicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_unicast_level_pps: int(min=0, max=200000000, required=False)
+  spanning_tree_port_type: enum('network', 'normal', 'none', required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  enable_qos_stats: bool(required=False)
+  enable_queuing_stats: bool(required=False)
+  acl_filter: str(required=False)
+  link_transmit_reset_skip: bool(required=False)
+  guard_mode: enum('root','none','loop','no',required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_routed_interface:
+  name: regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$')
+  mode: enum('routed')
+  description: str(required=False, max=256)
+  vrf: str(required=False)
+  mtu: int(min=1500, max=9216, required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  ipv4_address: ip(version=4, required=False)
+  ipv4_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv4_addresses: list(include('topology_switch_layer3_interface_ipv4_address'), required=False)
+  ipv6_address: ip(version=6, required=False)
+  ipv6_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv6_addresses: list(include('topology_switch_layer3_interface_ipv6_address'), required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  queuing_policy: str(required=False)
+  freeform_config: str(required=False)
+  fec: enum('auto', 'fc-fec', 'off', 'rs-cons16', 'rs-fec', 'rs-ieee', required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  enable_qos_stats: bool(required=False)
+  enable_queuing_stats: bool(required=False)
+  ipv6_link_local_address: ip(version=6, required=False)
+  ipv6_nd_suppress_ra: bool(required=False)
+  disable_ipv4_redirects: bool(required=False)
+  disable_ipv6_redirects: bool(required=False)
+  arp_timeout: int(min=60, max=28800, required=False)
+  ipv4_acl_in: str(required=False, max=64)
+  enable_macsec_interface_policy: bool(required=False)
+  macsec_key_chain_name: str(required=False, max=64)
+  macsec_policy_name: str(required=False, max=64)
+  macsec_fallback_key_chain_name: str(required=False, max=64)
+  pim_dr_priority: int(min=1, max=4294967295,required=False)
+  enable_pim_sparse: bool(required=False)
+  enable_pim_bfd_instance: bool(required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+  enable_priority_flow_control: bool(required=False)
+  enable_cdp: bool(required=False)
+  enable_evpn_multisite_dci_tracking: bool(required=False)
+  enable_dampening: bool(required=False)
+  dampening_half_life: int(min=1, max=30, required=False)
+  dampening_reuse: int(min=1, max=20000, required=False)
+  dampening_suppress: int(min=1, max=20000, required=False)
+  dampening_max_suppress: int(min=1, max=255, required=False)
+  dampening_restart: bool(required=False)
+  dampening_restart_penalty: int(min=1, max=20000, required=False)
+  eigrp_process_tag: str(required=False, max=20)
+  enable_eigrp_routing: bool(required=False)
+  enable_eigrp_ipv6_routing: bool(required=False)
+  eigrp_no_ipv4_passive: bool(required=False)
+  eigrp_ipv4_passive: bool(required=False)
+  eigrp_no_ipv6_passive: bool(required=False)
+  eigrp_ipv4_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv4_distribute_list_direction: enum('in', 'out', required=False)
+  eigrp_ipv6_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv6_distribute_list_direction: enum('in', 'out', required=False)
+  enable_eigrp_shutdown: bool(required=False)
+  enable_eigrp_bfd: bool(required=False)
+  disable_eigrp_bfd: bool(required=False)
+  enable_ospf: bool(required=False)
+  ospf_tag: str(required=False, max=20)
+  ospf_area_id: str(required=False, max=15)
+  enable_ospf_auth: bool(required=False)
+  ospf_auth_key_id: int(min=0, max=255, required=False)
+  ospf_auth_key: str(required=False)
+  ospf_authentication_key_type: enum(0, 3, 7, required=False)
+  ospf_authentication_key: str(required=False)
+  ospf_passive_mode: enum('no_change', 'passive', 'no_passive', required=False)
+  disable_bfd_echo: bool(required=False)
+  ospf_cost: int(min=1, max=65535, required=False)
+  ospf_mtu_ignore: bool(required=False)
+  ospf_hello_interval: int(min=1, max=65535, required=False)
+  ospf_dead_interval: int(min=1, max=65535, required=False)
+  ospf_retransmit_interval: int(min=1, max=65535, required=False)
+  ospf_shutdown: bool(required=False)
+  ospf_transmit_delay: int(min=1, max=450, required=False)
+  ospf_priority: int(min=0, max=255, required=False)
+  ospf_network_type: enum('no_change', 'broadcast', 'point_to_point', required=False)
+  ospf_bfd_mode: enum('no_change', 'enable', 'disable', required=False)
+  enable_bfd_interval: bool(required=False)
+  bfd_tx_interval: int(min=50, max=999, required=False)
+  bfd_min_rx_interval: int(min=50, max=999, required=False)
+  bfd_multiplier: int(min=1, max=50, required=False)
+  dhcp_relay_servers: list(include('dhcp_relay_server'), min=0, max=16, required=False)
+
+topology_switch_routed_sub_interface:
+  name: regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d{1,3})\.\d{1,4}$|^(?:po|port-channel:?)((?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-6]:?)\.(?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-3]:?))$')
+  mode: enum('routed_sub')
+  description: str(required=False, max=256)
+  dot1q_id: int(min=1, max=4096)
+  vrf: str(required=False)
+  mtu: int(min=1500, max=9216, required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  ipv4_address: ip(version=4, required=False)
+  ipv4_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv4_addresses: list(include('topology_switch_layer3_interface_ipv4_address'), required=False)
+  ipv6_address: ip(version=6, required=False)
+  ipv6_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv6_addresses: list(include('topology_switch_layer3_interface_ipv6_address'), required=False)
+  ipv6_link_local_address: ip(version=6, required=False)
+  ipv6_nd_suppress_ra: bool(required=False)
+  disable_ipv4_redirects: bool(required=False)
+  disable_ipv6_redirects: bool(required=False)
+  arp_timeout: int(min=60, max=28800, required=False)
+  enable_pim_sparse: bool(required=False)
+  pim_dr_priority: int(min=1, max=4294967295, required=False)
+  enable_pim_bfd_instance: bool(required=False)
+  eigrp_process_tag: str(required=False, max=20)
+  enable_eigrp_routing: bool(required=False)
+  enable_eigrp_ipv6_routing: bool(required=False)
+  eigrp_no_ipv4_passive: bool(required=False)
+  eigrp_ipv4_passive: bool(required=False)
+  eigrp_no_ipv6_passive: bool(required=False)
+  eigrp_ipv4_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv4_distribute_list_direction: enum('in', 'out', required=False)
+  eigrp_ipv6_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv6_distribute_list_direction: enum('in', 'out', required=False)
+  enable_eigrp_shutdown: bool(required=False)
+  enable_eigrp_bfd: bool(required=False)
+  disable_eigrp_bfd: bool(required=False)
+  enable_bfd_interval: bool(required=False)
+  bfd_tx_interval: int(min=50, max=999, required=False)
+  bfd_min_rx_interval: int(min=50, max=999, required=False)
+  bfd_multiplier: int(min=1, max=50, required=False)
+  enable_ospf: bool(required=False)
+  ospf_tag: str(required=False, min=1, max=20)
+  ospf_area_id: str(required=False, min=1, max=15)
+  enable_ospf_auth: bool(required=False)
+  ospf_auth_key_id: int(min=0, max=255, required=False)
+  ospf_auth_key: str(required=False)
+  ospf_authentication_key_type: enum(0, 3, 7, required=False)
+  ospf_authentication_key: str(required=False)
+  ospf_bfd_mode: enum('no_change', 'enable', 'disable', required=False)
+  ospf_passive_mode: enum('no_change', 'passive', 'no_passive', required=False)
+  ospf_cost: int(min=1, max=65535, required=False)
+  ospf_dead_interval: int(min=1, max=65535, required=False)
+  ospf_hello_interval: int(min=1, max=65535, required=False)
+  ospf_mtu_ignore: bool(required=False)
+  ospf_network_type: enum('no_change', 'broadcast', 'point_to_point', required=False)
+  ospf_priority: int(min=0, max=255, required=False)
+  ospf_retransmit_interval: int(min=1, max=65535, required=False)
+  ospf_shutdown: bool(required=False)
+  ospf_transmit_delay: int(min=1, max=450, required=False)
+  freeform_config: str(required=False)
+  dhcp_relay_servers: list(include('dhcp_relay_server'), min=0, max=16, required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_routed_po_interface:
+  name: regex(r'(?i)^(po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$')
+  mode: enum('routed_po')
+  description: str(required=False, max=256)
+  copy_description: bool(required=False)
+  vrf: str(required=False)
+  mtu: int(min=1500, max=9216, required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  ipv4_address: ip(version=4, required=False)
+  ipv4_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv4_addresses: list(include('topology_switch_layer3_interface_ipv4_address'), required=False)
+  ipv6_address: ip(version=6, required=False)
+  ipv6_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv6_addresses: list(include('topology_switch_layer3_interface_ipv6_address'), required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  queuing_policy: str(required=False)
+  pc_mode: enum('active', 'on', 'passive', required=False)
+  members: list(regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$'), min=0, max=16, required=False)
+  freeform_config: str(required=False)
+  enable_pim_sparse: bool(required=False)
+  pim_dr_priority: int(min=1, max=4294967295, required=False)
+  enable_pim_bfd_instance: bool(required=False)
+  eigrp_process_tag: str(required=False, max=20)
+  enable_eigrp_routing: bool(required=False)
+  enable_eigrp_ipv6_routing: bool(required=False)
+  eigrp_no_ipv4_passive: bool(required=False)
+  eigrp_ipv4_passive: bool(required=False)
+  eigrp_no_ipv6_passive: bool(required=False)
+  eigrp_ipv4_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv4_distribute_list_direction: enum('in', 'out', required=False)
+  eigrp_ipv6_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv6_distribute_list_direction: enum('in', 'out', required=False)
+  enable_eigrp_shutdown: bool(required=False)
+  enable_eigrp_bfd: bool(required=False)
+  disable_eigrp_bfd: bool(required=False)
+  enable_ospf: bool(required=False)
+  ospf_tag: str(required=False, max=20)
+  ospf_area_id: str(required=False, max=15)
+  enable_ospf_auth: bool(required=False)
+  ospf_auth_key_id: int(min=0, max=255, required=False)
+  ospf_auth_key: str(required=False)
+  ospf_authentication_key_type: enum(0, 3, 7, required=False)
+  ospf_authentication_key: str(required=False)
+  ospf_passive_mode: enum('no_change', 'passive', 'no_passive', required=False)
+  ospf_cost: int(min=1, max=65535, required=False)
+  ospf_mtu_ignore: bool(required=False)
+  ospf_hello_interval: int(min=1, max=65535, required=False)
+  ospf_dead_interval: int(min=1, max=65535, required=False)
+  ospf_shutdown: bool(required=False)
+  ospf_transmit_delay: int(min=1, max=450, required=False)
+  ospf_retransmit_interval: int(min=1, max=65535, required=False)
+  ospf_priority: int(min=0, max=255, required=False)
+  ospf_network_type: enum('no_change', 'broadcast', 'point_to_point', required=False)
+  ospf_bfd_mode: enum('no_change', 'enable', 'disable', required=False)
+  arp_timeout: int(min=60, max=28800, required=False)
+  enable_dampening: bool(required=False)
+  dampening_half_life: int(min=1, max=30, required=False)
+  dampening_reuse: int(min=1, max=20000, required=False)
+  dampening_suppress: int(min=1, max=20000, required=False)
+  dampening_max_suppress: int(min=1, max=255, required=False)
+  dampening_restart: bool(required=False)
+  dampening_restart_penalty: int(min=1, max=20000, required=False)
+  disable_bfd_echo: bool(required=False)
+  disable_ipv4_redirects: bool(required=False)
+  disable_ipv6_redirects: bool(required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  enable_qos_stats: bool(required=False)
+  enable_queuing_stats: bool(required=False)
+  enable_cdp: bool(required=False)
+  ipv4_acl_in: str(required=False, max=64)
+  ipv6_link_local_address: ip(version=6, required=False)
+  ipv6_nd_suppress_ra: bool(required=False)
+  enable_macsec_interface_policy: bool(required=False)
+  macsec_key_chain_name: str(required=False, max=64)
+  macsec_policy_name: str(required=False, max=64)
+  macsec_fallback_key_chain_name: str(required=False, max=64)
+  dhcp_relay_servers: list(include('dhcp_relay_server'), min=0, max=16, required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_loopback_interface:
+  name: regex(r'(?i)^(lo|loopback)([0-9]|[1-9][0-9]{1,2}|10[0-1][0-9]|102[0-3])$')
+  mode: enum('loopback', 'fabric_loopback')
+  description: str(required=False, max=256)
+  vrf: str(required=False)
+  enabled: bool(required=False)
+  ipv4_address: ip(version=4, required=False)
+  ipv4_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv4_addresses: list(include('topology_switch_layer3_interface_ipv4_address'), required=False)
+  ipv6_address: ip(version=6, required=False)
+  ipv6_route_tag: int(min=0, max=4294967295, required=False)
+  secondary_ipv6_addresses: list(include('topology_switch_layer3_interface_ipv6_address'), required=False)
+  enable_pim_sparse: bool(required=False)
+  eigrp_process_tag: str(required=False, max=20)
+  enable_eigrp_routing: bool(required=False)
+  enable_eigrp_ipv6_routing: bool(required=False)
+  eigrp_no_ipv4_passive: bool(required=False)
+  eigrp_ipv4_passive: bool(required=False)
+  eigrp_no_ipv6_passive: bool(required=False)
+  eigrp_ipv4_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv4_distribute_list_direction: enum('in', 'out', required=False)
+  eigrp_ipv6_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv6_distribute_list_direction: enum('in', 'out', required=False)
+  enable_eigrp_shutdown: bool(required=False)
+  enable_eigrp_bfd: bool(required=False)
+  disable_eigrp_bfd: bool(required=False)
+  enable_ospf: bool(required=False)
+  ospf_tag: str(required=False, min=1, max=20)
+  ospf_area_id: str(required=False, min=1, max=15)
+  enable_ospf_auth: bool(required=False)
+  ospf_auth_key_id: int(min=0, max=255, required=False)
+  ospf_auth_key: str(required=False)
+  ospf_authentication_key_type: enum(0, 3, 7, required=False)
+  ospf_authentication_key: str(required=False)
+  ospf_advertise_subnet: bool(required=False)
+  ospf_bfd_mode: enum('no_change', 'enable', 'disable', required=False)
+  ospf_cost: int(min=1, max=65535, required=False)
+  ospf_dead_interval: int(min=1, max=65535, required=False)
+  ospf_hello_interval: int(min=1, max=65535, required=False)
+  ospf_mtu_ignore: bool(required=False)
+  ospf_network_type: enum('no_change', 'broadcast', 'point_to_point', required=False)
+  ospf_priority: int(min=0, max=255, required=False)
+  ospf_retransmit_interval: int(min=1, max=65535, required=False)
+  ospf_shutdown: bool(required=False)
+  ospf_transmit_delay: int(min=1, max=450, required=False)
+  freeform_config: str(required=False)
+
+topology_switch_dot1q_host_interface:
+  name: regex(r'^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$', ignore_case=True)
+  mode: enum('dot1q')
+  description: str(required=False, max=256)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  enable_cdp: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  bandwidth: int(min=1, max=100000000, required=False)
+  inherit_bandwidth: int(min=1, max=100000000, required=False)
+  negotiate_auto: bool(required=False)
+  spanning_tree_link_type: enum('auto', 'point_to_point', 'shared', required=False)
+  bpdu_filter: enum('enable', 'disable', 'none', required=False)
+  debounce_timer: int(min=0, max=20000, required=False)
+  debounce_linkup_timer: int(min=1000, max=10000, required=False)
+  enable_errdisable_acl: bool(required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  queuing_policy: str(required=False)
+  access_vlan: int(min=1, max=4094, required=False)
+  spanning_tree_portfast: bool(required=False)
+  enable_bpdu_guard: bool(required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  freeform_config: str(required=False)
+  fec: enum('auto', 'fc-fec', 'off', 'rs-cons16', 'rs-fec', 'rs-ieee', required=False)
+  enable_storm_control: bool(required=False)
+  storm_control_action: enum('shutdown', 'trap', 'default', required=False)
+  storm_control_broadcast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_broadcast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_multicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_multicast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_unicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_unicast_level_pps: int(min=0, max=200000000, required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_dot1q_po_interface:
+  name: regex(r'(?i)^(po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$')
+  mode: enum('dot1q')
+  description: str(required=False, max=256)
+  copy_description: bool(required=False)
+  vpc_id: int(min=1, max=4906, required=False)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enabled: bool(required=False)
+  enable_cdp: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  bandwidth: int(min=1, max=100000000, required=False)
+  inherit_bandwidth: int(min=1, max=100000000, required=False)
+  negotiate_auto: bool(required=False)
+  spanning_tree_link_type: enum('auto', 'point_to_point', 'shared', required=False)
+  bpdu_filter: enum('enable', 'disable', 'none', required=False)
+  spanning_tree_portfast: bool(required=False)
+  enable_bpdu_guard: bool(required=False)
+  pc_mode: enum('active', 'on', 'passive', required=False)
+  members: list(regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$'), min=0, max=16)
+  access_vlan: int(min=1, max=4094, required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  disable_lacp_suspend_individual: bool(required=False)
+  enable_lacp_vpc_convergence: bool(required=False)
+  lacp_port_priority: int(min=1, max=65535, required=False)
+  lacp_rate: enum('normal', 'fast', required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  queuing_policy: str(required=False)
+  freeform_config: str(required=False)
+  enable_storm_control: bool(required=False)
+  storm_control_action: enum('shutdown', 'trap', 'default', required=False)
+  storm_control_broadcast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_broadcast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_multicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_multicast_level_pps: int(min=0, max=200000000, required=False)
+  storm_control_unicast_level_percent: num(min=0.00, max=100.00, required=False)
+  storm_control_unicast_level_pps: int(min=0, max=200000000, required=False)
+  spanning_tree_port_type: enum('network', 'normal', 'none', required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  enable_qos_stats: bool(required=False)
+  enable_queuing_stats: bool(required=False)
+  acl_filter: str(required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_svi_interface:
+  name: regex(r'(?i)^(vlan)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3})$')
+  mode: enum('vlan')
+  description: str(required=False, max=256)
+  vrf: str(required=False)
+  mtu: int(min=567, max=9216, required=False)
+  enabled: bool(required=False)
+  ipv4_address: ip(version=4, required=False)
+  ipv4_route_tag: int(min=0, max=4294967295, required=False)
+  ipv6_address: ip(version=6, required=False)
+  freeform_config: str(required=False)
+  ipv6_link_local_address: ip(version=6, required=False)
+  ipv6_nd_suppress_ra: bool(required=False)
+  disable_ipv4_redirects: bool(required=False)
+  disable_ipv6_redirects: bool(required=False)
+  arp_timeout: int(min=60, max=28800, required=False)
+  ipv4_acl_in: str(required=False, max=64)
+  enable_pim_sparse: bool(required=False)
+  pim_dr_priority: int(min=1, max=4294967295, required=False)
+  eigrp_process_tag: str(required=False, max=20)
+  enable_eigrp_routing: bool(required=False)
+  enable_eigrp_ipv6_routing: bool(required=False)
+  eigrp_no_ipv4_passive: bool(required=False)
+  eigrp_ipv4_passive: bool(required=False)
+  eigrp_no_ipv6_passive: bool(required=False)
+  eigrp_ipv4_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv4_distribute_list_direction: enum('in', 'out', required=False)
+  eigrp_ipv6_distribute_list_prefix_list: str(required=False, max=63)
+  eigrp_ipv6_distribute_list_direction: enum('in', 'out', required=False)
+  enable_eigrp_shutdown: bool(required=False)
+  enable_eigrp_bfd: bool(required=False)
+  disable_eigrp_bfd: bool(required=False)
+  enable_bfd_interval: bool(required=False)
+  bfd_tx_interval: int(min=50, max=999, required=False)
+  bfd_min_rx_interval: int(min=50, max=999, required=False)
+  bfd_multiplier: int(min=1, max=50, required=False)
+  disable_bfd_echo: bool(required=False)
+  enable_ospf: bool(required=False)
+  ospf_tag: str(required=False, min=1, max=20)
+  ospf_area_id: str(required=False, min=1, max=15)
+  enable_ospf_auth: bool(required=False)
+  ospf_auth_key_id: int(min=0, max=255, required=False)
+  ospf_auth_key: str(required=False)
+  ospf_authentication_key_type: enum(0, 3, 7, required=False)
+  ospf_authentication_key: str(required=False)
+  ospf_passive_mode: enum('no_change', 'passive', 'no_passive', required=False)
+  ospf_bfd_mode: enum('no_change', 'enable', 'disable', required=False)
+  ospf_cost: int(min=1, max=65535, required=False)
+  ospf_dead_interval: int(min=1, max=65535, required=False)
+  ospf_hello_interval: int(min=1, max=65535, required=False)
+  ospf_mtu_ignore: bool(required=False)
+  ospf_network_type: enum('no_change', 'broadcast', 'point_to_point', required=False)
+  ospf_priority: int(min=0, max=255, required=False)
+  ospf_retransmit_interval: int(min=1, max=65535, required=False)
+  ospf_shutdown: bool(required=False)
+  ospf_transmit_delay: int(min=1, max=450, required=False)
+  enable_hsrp: bool(required=False)
+  hsrp_vip: str(required=False)
+  hsrp_group: int(min=0, max=4095, required=False)
+  hsrp_version: enum(1, 2, required=False)
+  hsrp_priority: int(min=0, max=255, required=False)
+  preempt: bool(required=False)
+  hsrp_vipv6: str(required=False)
+  hsrp_groupv6: int(min=0, max=4095, required=False)
+  hsrp_preempt_delay_minimum: int(min=0, max=3600, required=False)
+  hsrp_priority_forwarding_threshold_lower: int(min=1, max=255, required=False)
+  hsrp_priority_forwarding_threshold_upper: int(min=1, max=255, required=False)
+  secondary_gws: list(include('topology_switch_svi_secondary_gw'), min=0, max=16, required=False)
+  hsrp_secondary_vips: list(include('topology_switch_svi_hsrp_secondary_vip'), min=0, max=16, required=False)
+  dhcp_relay_servers: list(include('dhcp_relay_server'), min=0, max=4, required=False)
+  dhcp_relay_src_intf: str(required=False)
+  private_vlan_mapping: list(include('vlan_id_range'), required=False)
+  enable_netflow: bool(required=False)
+  netflow_monitor: str(required=False)
+
+topology_switch_svi_secondary_gw:
+  gateway_ip_address: str()
+
+topology_switch_svi_hsrp_secondary_vip:
+  hsrp_secondary_vip: ip(version=4)
+
+topology_switch_pvlan_interface:
+  name: regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$')
+  mode: enum('pvlan')
+  pvlan_mode: enum('host', 'promiscuous', 'trunk promiscuous', 'trunk secondary')
+  description: str(required=False, max=256)
+  enabled: bool(required=False)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enable_cdp: bool(required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  spanning_tree_portfast: bool(required=False)
+  enable_bpdu_guard: bool(required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  queuing_policy: str(required=False)
+  native_vlan: int(min=1, max=4094, required=False)
+  trunk_allowed_vlans: list(include('vlan_id_range'), required=False)
+  pvlan_association: list(include('topology_switch_pvlan_association'), required=False)
+  pvlan_mapping: list(include('topology_switch_pvlan_mapping'), required=False)
+  freeform_config: str(required=False)
+
+topology_switch_pvlan_association:
+  primary_vlan: int(min=1, max=4094)
+  secondary_vlan: int(min=1, max=4094)
+
+topology_switch_pvlan_mapping:
+  primary_vlan: int(min=1, max=4094)
+  secondary_vlans: list(include('vlan_id_range'), required=False)
+
+topology_switch_vlan_mapping:
+  customer_vlan: any(int(min=1, max=4094), str())
+  provider_vlan: int(min=1, max=4094)
+  dot1q_tunnel: bool(required=False)
+  customer_inner_vlan: int(min=1, max=4094, required=False)
+topology_switch_pvlan_po_interface:
+  name: regex(r'(?i)^(po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$')
+  mode: enum('pvlan')
+  pvlan_mode: enum('host', 'promiscuous', 'trunk promiscuous', 'trunk secondary')
+  vpc_id: int(min=1, max=4096, required=False)
+  pc_mode: enum('active', 'on', 'passive', required=False)
+  members: list(regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$'), min=0, max=16, required=False)
+  description: str(required=False, max=256)
+  copy_description: bool(required=False)
+  enabled: bool(required=False)
+  mtu: any(int(min=1500, max=9216), enum('default', 'jumbo'), required=False)
+  speed: regex('(?i)^(auto|100mb|1gb|10gb|25gb|40gb|100gb|200gb|400gb|800gb)$', required=False)
+  enable_cdp: bool(required=False)
+  enable_lldp_transmit: bool(required=False)
+  enable_lldp_receive: bool(required=False)
+  spanning_tree_portfast: bool(required=False)
+  spanning_tree_port_type: enum('network', 'normal', 'none', required=False)
+  enable_bpdu_guard: bool(required=False)
+  duplex: enum('auto', 'full', 'half', required=False)
+  orphan_port: bool(required=False)
+  enable_priority_flow_control: bool(required=False)
+  disable_lacp_suspend_individual: bool(required=False)
+  enable_lacp_vpc_convergence: bool(required=False)
+  lacp_port_priority: int(min=1, max=65535, required=False)
+  lacp_rate: enum('normal', 'fast', required=False)
+  enable_qos: bool(required=False)
+  qos_policy: str(required=False)
+  enable_qos_stats: bool(required=False)
+  queuing_policy: str(required=False)
+  enable_queuing_stats: bool(required=False)
+  acl_filter: str(required=False, max=64)
+  native_vlan: int(min=1, max=4094, required=False)
+  trunk_allowed_vlans: list(include('vlan_id_range'), required=False)
+  pvlan_association: list(include('topology_switch_pvlan_association'), required=False)
+  pvlan_mapping: list(include('topology_switch_pvlan_mapping'), required=False)
+  freeform_config: str(required=False)
+
+vlan_id_range:
+  from: int(min=1, max=4094)
+  to: int(min=1, max=4094, required=False)
+
+topology_switch_layer3_interface_ipv4_address:
+  ip_address: ip(version=4)
+  route_tag: int(min=0, max=4294967295, required=False)
+
+topology_switch_layer3_interface_ipv6_address:
+  ip_address: ip(version=6)
+  route_tag: int(min=0, max=4294967295, required=False)
+
+topology_switch_trunk_allowed_vlans_range:
+  from: int(min=1, max=4094)
+  to: int(min=1, max=4094, required=False)
+
+underlay:
+  general: include('underlay_general', required=False)
+  ipv4: include('underlay_ipv4', required=False)
+  ipv6: include('underlay_ipv6', required=False)
+  ospf: include('underlay_ospf', required=False)
+  bgp: include('underlay_bgp', required=False)
+  isis: include('underlay_isis', required=False)
+  multicast: include('underlay_multicast', required=False)
+  bfd: include('underlay_bfd', required=False)
+
+underlay_general:
+  routing_protocol: enum('ospf', 'is-is', required=False)
+  enable_ipv6_underlay: bool(required=False)
+  replication_mode: enum('multicast', 'ingress', required=False)
+  manual_underlay_allocation: bool(required=False)
+  underlay_routing_loopback_id: int(min=0, max=1023, required=False)
+  underlay_vtep_loopback_id: int(min=0, max=1023, required=False)
+  underlay_routing_protocol_tag: str(required=False)
+  intra_fabric_interface_mtu: int(max=9216, required=False)
+  layer2_host_interface_mtu: int(max=9216, required=False)
+  unshut_host_interfaces: bool(required=False)
+
+underlay_ipv4:
+  fabric_interface_numbering: enum('p2p', 'unnumbered', required=False)
+  subnet_mask: int(min=30, max=31, required=False)
+  underlay_routing_loopback_ip_range: ip(version=4, required=False)
+  underlay_vtep_loopback_ip_range: ip(version=4, required=False)
+  underlay_rp_loopback_ip_range: ip(version=4, required=False)
+  underlay_subnet_ip_range: ip(version=4, required=False)
+
+underlay_ipv6:
+  enable_ipv6_link_local_address: bool(required=False)
+  underlay_subnet_mask: enum(126, 127, required=False)
+  underlay_routing_loopback_ip_range: ip(version=6, required=False)
+  underlay_vtep_loopback_ip_range: ip(version=6, required=False)
+  underlay_rp_loopback_ip_range: ip(version=6, required=False)
+  underlay_subnet_ip_range: ip(version=6, required=False)
+
+underlay_ospf:
+  area_id: str(required=False)
+  authentication_enable: bool(required=False)
+  authentication_key_id: int(min=0, max=255, required=False)
+  authentication_key: str(required=False)
+
+underlay_isis:
+  level: enum('level-1', 'level-2', required=False)
+  net_area_number: regex('^[0-9a-fA-F]{4}$', required=False)
+  network_point_to_point: bool(required=False)
+  authentication_keychain_name: str(required=False)
+  authentication_enable: bool(required=False)
+  authentication_key_id: int(required=False)
+  authentication_key: str(required=False)
+  overload_bit: bool(required=False)
+  overload_bit_elapsed_time: int(min=5, max=86400, required=False)
+
+underlay_bgp:
+  authentication_enable: bool(required=False)
+  authentication_key_type: enum(3, 6, 7, required=False)
+  authentication_key: str(required=False)
+  max_paths: int(min=1, max=64, required=False)
+
+underlay_multicast:
+  rendezvous_points: enum(2, 4, required=False)
+  rp_mode: enum('asm', 'bidir', required=False)
+  underlay_rp_loopback_id: int(min=0, max=1023, required=False)
+  ipv4: include('underlay_multicast_ipv4', required=False)
+  ipv6: include('underlay_multicast_ipv6', required=False)
+  underlay_primary_rp_loopback_id: int(min=0, max=1023, required=False)
+  underlay_backup_rp_loopback_id: int(min=0, max=1023, required=False)
+  underlay_second_backup_rp_loopback_id: int(min=0, max=1023, required=False)
+  underlay_third_backup_rp_loopback_id: int(min=0, max=1023, required=False)
+  enable_mvpn_vri_id_range: bool(required=False)
+  mvpn_vri_id_range: include('underlay_multicast_mvpn_vri_id_range', required=False)
+
+underlay_multicast_ipv4:
+  anycast_rp: ip(version=4, required=False)
+  group_subnet: ip(version=4, required=False)
+  authentication_enable: bool(required=False)
+  authentication_key: str(required=False)
+  trm_enable: bool(required=False)
+  trm_default_group: ip(version=4, required=False)
+
+underlay_multicast_ipv6:
+  group_subnet: ip(version=6, required=False)
+  trmv6_enable: bool(required=False)
+  trmv6_default_group: ip(version=6, required=False)
+
+underlay_bfd:
+  enable: bool(required=False)
+  ibgp: bool(required=False)
+  ospf: bool(required=False)
+  isis: bool(required=False)
+  pim: bool(required=False)
+  authentication_enable: bool(required=False)
+  authentication_key_id: int(min=0, max=65535, required=False)
+  authentication_key: str(required=False)
+
+underlay_multicast_mvpn_vri_id_range:
+  from: int(min=1, max=65535)
+  to: int(min=1, max=65535, required=False)
+
+overlay:
+  vrfs: list(include('overlay_vrfs'), required=False)
+  networks: list(include('overlay_networks'), required=False)
+  vrf_attach_groups: list(include('overlay_vrf_attach_group'), required=False)
+  network_attach_groups: list(include('overlay_network_attach_group'), required=False)
+
+multisite_overlay:
+  vrfs: list(include('multisite_overlay_vrfs'), required=False)
+  networks: list(include('multisite_overlay_networks'), required=False)
+  vrf_attach_groups: list(include('overlay_vrf_attach_group'), required=False)
+  network_attach_groups: list(include('overlay_network_attach_group'), required=False)
+
+overlay_vrfs:
+  name: str()
+  vrf_id: int(min=1, max=16777214, required=False)
+  vlan_id: int(min=1, max=4094, required=False)
+  vrf_vlan_name: str(required=False)
+  vrf_intf_desc: str(required=False)
+  vrf_description: str(required=False)
+  vrf_int_mtu: int(min=1500, max=9216, required=False)
+  loopback_route_tag: int(min=0, max=4294967295, required=False)
+  max_bgp_paths: int(min=1, max=128, required=False)
+  max_ibgp_paths: int(min=1, max=128, required=False)
+  ipv6_linklocal_enable: bool(required=False)
+  adv_host_routes: bool(required=False)
+  adv_default_routes: bool(required=False)
+  static_default_route: bool(required=False)
+  bgp_password: str(required=False)
+  bgp_password_encryption_type: enum(3, 7, required=False)
+  disable_rt_auto: bool(required=False)
+  export_evpn_rt: str(required=False)
+  export_mvpn_rt: str(required=False)
+  export_vpn_rt: str(required=False)
+  import_evpn_rt: str(required=False)
+  import_mvpn_rt: str(required=False)
+  import_vpn_rt: str(required=False)
+  netflow_enable: bool(required=False)
+  netflow_monitor: str(required=False)
+  no_rp: bool(required=False)
+  overlay_multicast_group: str(required=False)
+  redist_direct_routemap: str(required=False)
+  ipv6_redist_direct_routemap: str(required=False)
+  rp_address: ip(required=False)
+  rp_external: bool(required=False)
+  rp_loopback_id: int(min=0, max=1023, required=False)
+  trm_enable: bool(required=False)
+  trm_bgw_msite: bool(required=False)
+  enable_l3_vni_no_vlan: bool(required=False)
+  underlay_mcast_ip: ip(required=False)
+  vrf_attach_group: str(required=False)
+
+multisite_overlay_vrfs:
+  name: str()
+  vrf_id: int(min=1, max=16777214, required=False)
+  vlan_id: int(min=1, max=4094, required=False)
+  vrf_vlan_name: str(required=False)
+  vrf_intf_desc: str(required=False)
+  vrf_description: str(required=False)
+  vrf_int_mtu: int(min=1500, max=9216, required=False)
+  loopback_route_tag: int(min=0, max=4294967295, required=False)
+  max_bgp_paths: int(min=1, max=128, required=False)
+  max_ibgp_paths: int(min=1, max=128, required=False)
+  ipv6_linklocal_enable: bool(required=False)
+  disable_rt_auto: bool(required=False)
+  export_evpn_rt: str(required=False)
+  export_vpn_rt: str(required=False)
+  import_evpn_rt: str(required=False)
+  import_vpn_rt: str(required=False)
+  redist_direct_routemap: str(required=False)
+  ipv6_redist_direct_routemap: str(required=False)
+  child_fabrics: list(include('multisite_overlay_vrfs_child_fabrics'), required=False)
+  vrf_attach_group: str(required=False)
+
+multisite_overlay_vrfs_child_fabrics:
+  name: str()
+  adv_host_routes: bool(required=False)
+  adv_default_routes: bool(required=False)
+  static_default_route: bool(required=False)
+  bgp_password: str(required=False)
+  bgp_password_encryption_type: enum(3, 6, 7, required=False)
+  netflow_enable: bool(required=False)
+  netflow_monitor: str(required=False)
+  trm_enable: bool(required=False)
+  trm_bgw_msite: bool(required=False)
+  enable_l3_vni_no_vlan: bool(required=False)
+  no_rp: bool(required=False)
+  rp_external: bool(required=False)
+  rp_address: ip(required=False)
+  rp_loopback_id: int(min=0, max=1023, required=False)
+  underlay_mcast_ip: ip(required=False)
+  overlay_multicast_group: str(required=False)
+  import_mvpn_rt: str(required=False)
+  export_mvpn_rt: str(required=False)
+
+overlay_networks:
+  name: str()
+  is_l2_only: bool(required=False)
+  vrf_name: str(required=False)
+  net_id: int(min=1, max=16777214, required=False)
+  vlan_id: int(min=1, max=4094, required=False)
+  pvlan_type: enum('primary', 'isolated', 'community', required=False)
+  pvlan_primary: str(required=False)
+  vlan_name: str(required=False)
+  int_desc: str(required=False)
+  gw_ip_address: ip(version=4, required=False)
+  gw_ipv6_address: str(required=False)
+  ipv4_acl_in: str(min=1, max=64, required=False, none=False)
+  secondary_ip_addresses: list(include('topology_switch_layer3_interface_ipv4_address'), min=0, max=4, required=False)
+  mtu_l3intf: int(required=False)
+  l3gw_on_border: bool(required=False)
+  route_tag: int(min=0, max=4294967295, required=False)
+  multicast_group_address: ip(required=False)
+  arp_suppress: bool(required=False)
+  route_target_both: bool(required=False)
+  dhcp_loopback_id: int(min=0, max=1023, required=False)
+  dhcp_servers: list(include('dhcp_relay_server'), min=0, max=16, required=False)
+  netflow_enable: bool(required=False)
+  vlan_netflow_monitor: str(required=False)
+  trm_enable: bool(required=False)
+  xconnect: bool(required=False)
+  network_attach_group: str(required=False)
+  switch_attach_overrides: list(include('switch_attach_overrides'), required=False)
+
+multisite_overlay_networks:
+  name: str()
+  is_l2_only: bool(required=False)
+  vrf_name: str(required=False)
+  net_id: int(min=1, max=16777214, required=False)
+  vlan_id: int(min=1, max=4094, required=False)
+  vlan_name: str(required=False)
+  int_desc: str(required=False)
+  gw_ip_address: ip(version=4, required=False)
+  gw_ipv6_address: str(required=False)
+  ipv4_acl_in: str(min=1, max=64, required=False, none=False)
+  secondary_ip_addresses: list(include('topology_switch_layer3_interface_ipv4_address'), min=0, max=4, required=False)
+  mtu_l3intf: int(required=False)
+  route_tag: int(min=0, max=4294967295, required=False)
+  arp_suppress: bool(required=False)
+  route_target_both: bool(required=False)
+  child_fabrics: list(include('multisite_overlay_networks_child_fabrics'), required=False)
+  network_attach_group: str(required=False)
+  switch_attach_overrides: list(include('switch_attach_overrides'), required=False)
+
+multisite_overlay_networks_child_fabrics:
+  name: str()
+  dhcp_loopback_id: int(min=0, max=1023, required=False)
+  dhcp_servers: list(include('dhcp_relay_server'), min=0, max=16, required=False)
+  multicast_group_address: ip(required=False)
+  trm_enable: bool(required=False)
+  netflow_enable: bool(required=False)
+  vlan_netflow_monitor: str(required=False)
+  l3gw_on_border: bool(required=False)
+
+dhcp_relay_server:
+  ip_address: ip()
+  vrf: str()
+
+overlay_vrf_attach_group:
+  name: str()
+  switches: list(include('overlay_vrf_attach_group_switch'), required=False)
+
+overlay_vrf_attach_group_switch:
+  hostname: str()
+  loopback_id: int(min=0, max=1023, required=False)
+  loopback_ipv4: ip(version=4, required=False)
+  loopback_ipv6: ip(version=6, required=False)
+  freeform_config: str(required=False)
+
+overlay_network_attach_group:
+  name: str()
+  switches: list(include('overlay_network_attach_group_switch'), required=False)
+
+overlay_network_attach_group_switch:
+  hostname: str()
+  ports: list(regex(r'(?i)^(?:e|eth(?:ernet)?)((\d)/\d{1,3})$|^(?:po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$'), required=False)
+
+switch_attach_overrides:
+  hostname: str()
+  vlan_id: int(min=1, max=4094, required=False)
+  freeform_config: str(required=False)
+  svi_enabled: bool(required=False)
+
+overlay_extension:
+  vrf_lites: list(include('overlay_extension_vrf_lite'), required=False)
+  route_control: include('overlay_extension_route_control', required=False)
+
+overlay_extension_route_control:
+  route_maps: list(include('overlay_extension_route_control_route_maps'), required=False)
+  ipv4_prefix_lists: list(include('overlay_extension_route_control_ipv4_prefix_lists'), required=False)
+  ipv6_prefix_lists: list(include('overlay_extension_route_control_ipv6_prefix_lists'), required=False)
+  standard_community_lists: list(include('overlay_extension_route_control_standard_community_lists'), required=False)
+  extended_community_lists: list(include('overlay_extension_route_control_extended_community_lists'), required=False)
+  mac_list: list(include('overlay_extension_route_control_mac_list'), required=False)
+  ip_as_path_access_lists: list(include('overlay_extension_route_control_ip_as_path_access_lists'), required=False)
+  ipv4_access_lists: list(include('overlay_extension_route_control_ipv4_access_lists'), required=False)
+  ipv6_access_lists: list(include('overlay_extension_route_control_ipv6_access_lists'), required=False)
+  time_range: list(include('overlay_extension_route_control_ip_access_lists_entries_time_range'), required=False)
+  ipv4_object_groups: list(include('overlay_extension_route_control_ipv4_access_lists_object_groups'), required=False)
+  ipv6_object_groups: list(include('overlay_extension_route_control_ipv6_access_lists_object_groups'), required=False)
+  groups: list(include('overlay_extension_route_control_group'), required=False)
+  switches: list(include('overlay_extension_route_control_switch'), required=False)
+
+overlay_extension_route_control_group:
+  name: str()
+  route_maps: list(include('overlay_extension_route_control_name'), required=False)
+  ipv4_prefix_lists: list(include('overlay_extension_route_control_name'), required=False)
+  ipv6_prefix_lists: list(include('overlay_extension_route_control_name'), required=False)
+  standard_community_lists: list(include('overlay_extension_route_control_name'), required=False)
+  extended_community_lists: list(include('overlay_extension_route_control_name'), required=False)
+  mac_list: list(include('overlay_extension_route_control_name'), required=False)
+  ip_as_path_access_lists: list(include('overlay_extension_route_control_name'), required=False)
+  ipv4_access_lists: list(include('overlay_extension_route_control_name'), required=False)
+  ipv6_access_lists: list(include('overlay_extension_route_control_name'), required=False)
+  time_range: list(include('overlay_extension_route_control_name'), required=False)
+  ipv4_object_groups: list(include('overlay_extension_route_control_name'), required=False)
+  ipv6_object_groups: list(include('overlay_extension_route_control_name'), required=False)
+
+overlay_extension_route_control_name:
+  name: str()
+
+overlay_extension_route_control_switch:
+  name: str()
+  groups: list(str())
+
+overlay_extension_vrf_lite:
+  name: str()
+  vrf: str()
+  ospf: include('overlay_extension_vrf_lite_ospf', required=False)
+  bgp: include('overlay_extension_vrf_lite_bgp', required=False)
+  redistribution: list(include('overlay_extension_vrf_lite_redistribution'), required=False)
+  switches: list(include('overlay_extension_vrf_lite_switch'), required=False)
+
+overlay_extension_vrf_lite_ospf:
+  process: regex('^[A-Za-z0-9-_]{1,20}$')
+  default_area: any(int(min=0, max=4294967295),ip(), required=False)
+  areas: list(include('overlay_extension_vrf_lite_ospf_area'), required=False)
+  distance: int(min=1, max=255, required=False)
+  bfd: include('overlay_extension_vrf_lite_bfd', required=False)
+
+overlay_extension_vrf_lite_bfd:
+  enabled: bool(required=False)
+
+overlay_extension_vrf_lite_ospf_area:
+  id: any(int(min=0, max=4294967295),ip(), required=False)
+  area_type: enum('standard', 'stub', 'nssa', 'totally_stub', required=False)
+  area_cost: int(min=1, max=16777215, required=False)
+  nssa: include('overlay_extension_vrf_lite_ospf_area_nssa', required=False)
+  default_information_originate: include('overlay_extension_vrf_lite_ospf_area_default_information_originate', required=False)
+
+overlay_extension_vrf_lite_ospf_area_default_information_originate:
+  always: bool(required=False)
+  route_map: str(required=False)
+
+overlay_extension_vrf_lite_ospf_area_nssa:
+  default_information_originate: bool(required=False)
+  route_map: str(required=False)
+  no_redistribution: bool(required=False)
+  no_summary: bool(required=False)
+  translate: include('overlay_extension_vrf_lite_ospf_area_nssa_translate', required=False)
+
+overlay_extension_vrf_lite_ospf_area_nssa_translate:
+  always: bool(required=False)
+  never: bool(required=False)
+  supress_fa: bool(required=False)
+
+overlay_extension_vrf_lite_bgp:
+  best_path_as_path_relax: bool(required=False)
+  graceful_restart: bool(required=False)
+  graceful_restart_helper: bool(required=False)
+  local_as: int(min=1, max=4294967295, required=False)
+  address_family_ipv4_unicast: include('overlay_extension_vrf_lite_bgp_af', required=False)
+  address_family_ipv6_unicast: include('overlay_extension_vrf_lite_bgp_af', required=False)
+
+overlay_extension_vrf_lite_bgp_af:
+  additional_paths_send: bool(required=False)
+  additional_paths_receive: bool(required=False)
+  additional_paths_selection_route_map: str(required=False)
+  default_originate: bool(required=False)
+  ebgp_distance: int(min=1, max=255, required=False)
+  ibgp_distance: int(min=1, max=255, required=False)
+  local_distance: int(min=1, max=255, required=False)
+
+overlay_extension_vrf_lite_redistribution:
+  source: enum('bgp', 'ospf', 'static', 'direct', required=False)
+  protocol_tag: str(required=False)
+  route_map_ipv4: str(required=False)
+  route_map_ipv6: str(required=False)
+
+overlay_extension_vrf_lite_switch:
+  name: str()
+  router_id: ip(required=False)
+  loopback_id: int(min=0, max=1023, required=False)
+  static_routes: include('overlay_extension_vrf_lite_switch_static_route', required=False)
+  interfaces: list(include('overlay_extension_vrf_lite_switch_interface'), required=False)
+  bgp: include('overlay_extension_vrf_lite_bgp', required=False)
+  ospf: include('overlay_extension_vrf_lite_ospf', required=False)
+  bgp_peers: list(include('overlay_extension_vrf_lite_switch_bgp_peer'), required=False)
+  redistribution: list(include('overlay_extension_vrf_lite_redistribution'), required=False)
+
+overlay_extension_vrf_lite_switch_static_route:
+  static_ipv4: list(include('overlay_extension_vrf_lite_switch_static_route_ipv4'), required=False)
+  static_ipv6: list(include('overlay_extension_vrf_lite_switch_static_route_ipv6'), required=False)
+
+overlay_extension_vrf_lite_switch_static_route_ipv4:
+  prefix: ip(version=4, required=False)
+  route_tag: int(min=0, max=4294967295, required=False)
+  next_hops: list(include('overlay_extension_vrf_lite_switch_static_route_next_hop_ipv4'), required=False)
+
+overlay_extension_vrf_lite_switch_static_route_next_hop_ipv4:
+  ip: ip(version=4, required=False)
+  name: str(required=False)
+  track: int(min=1,max=512 ,required=False)
+  route_preference: int(min=1, max=255, required=False)
+
+overlay_extension_vrf_lite_switch_static_route_ipv6:
+  prefix: ip(version=6, required=False)
+  route_tag: int(min=0, max=4294967295, required=False)
+  next_hops: list(include('overlay_extension_vrf_lite_switch_static_route_next_hop_ipv6'), required=False)
+
+overlay_extension_vrf_lite_switch_static_route_next_hop_ipv6:
+  ip: ip(version=6, required=False)
+  name: str(required=False)
+  track: int(min=1,max=512 ,required=False)
+  route_preference: int(min=1, max=255, required=False)
+
+overlay_extension_vrf_lite_switch_interface:
+  name: >
+    any(
+      regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$'),
+      regex(r'(?i)^(po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$'),
+      regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}\.\d{1,4}$'),
+      regex(r'(?i)^(?:po|port-channel:?)((?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-6]:?)\.(?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-3]:?))$'),
+      regex(r'(?i)^(lo|loopback)([0-9]|[1-9][0-9]{1,2}|10[0-1][0-9]|102[0-3])$')
+      )
+  ospf: include('overlay_extension_vrf_lite_switch_interface_ospf', required=False)
+
+overlay_extension_vrf_lite_switch_interface_ospf:
+  area: any(int(min=0, max=4294967295),ip(), required=False)
+  auth_type: enum('none', 'simple', 'md5', required=False)
+  auth_key_id: int(min=0, max=255, required=False)
+  auth_key: str(required=False)
+  cost: int(min=1, max=65535, required=False)
+  passive_interface: bool(required=False)
+  mtu_ignore: bool(required=False)
+  advertise_subnet: bool(required=False)
+  bfd: include('overlay_extension_vrf_lite_bfd', required=False)
+  hello_interval: int(min=1, max=65535, required=False)
+  dead_interval: int(min=1, max=65535, required=False)
+  network_type: enum('point-to-point', 'broadcast', required=False)
+  priority: int(min=0, max=255, required=False)
+  lsa_retransmit_interval: int(min=1, max=65535, required=False)
+  lsa_transmit_delay: int(min=1, max=65535, required=False)
+
+overlay_extension_vrf_lite_switch_bgp_peer:
+  address: ip()
+  remote_as: int(min=1, max=4294967295, required=False)
+  local_as: int(min=1, max=4294967295, required=False)
+  update_source: >
+    any(
+      regex(r'^(?:Ethernet:?)\d(?:\/\d+){1,2}$'),
+      regex(r'^(?:Ethernet:?)\d(?:\/\d+){1,2}\.\d{1,4}$'),
+      regex(r'^(?:port-channel:?)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$'),
+      regex(r'^(?:port-channel:?)((?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-6]:?)\.(?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-3]:?))$'),
+      regex(r'^(?:loopback:?)([0-9]|[1-9][0-9]{1,2}|10[0-1][0-9]|102[0-3])$'),
+      required=False
+      )
+  description: str(required=False)
+  password: str(required=False)
+  bfd: include('overlay_extension_vrf_lite_bfd', required=False)
+  disable_connected_check: bool(required=False)
+  remove_private_as: bool(required=False)
+  remove_private_as_all: bool(required=False)
+  ebgp_multihop: int(min=2, max=255, required=False)
+  address_family_ipv4_unicast: include('overlay_extension_vrf_lite_switch_bgp_peer_af', required=False)
+  address_family_ipv6_unicast: include('overlay_extension_vrf_lite_switch_bgp_peer_af', required=False)
+
+overlay_extension_vrf_lite_switch_bgp_peer_af:
+  send_community: bool(required=False)
+  send_ext_community: bool(required=False)
+  allow_as_in: bool(required=False)
+  allow_as_in_number: int(min=1, max=10, required=False)
+  as_override: bool(required=False)
+  default_originate: bool(required=False)
+  next_hop_self: bool(required=False)
+  route_reflector_client: bool(required=False)
+  weight: int(min=0, max=65535, required=False)
+  route_map_in: str(required=False)
+  route_map_out: str(required=False)
+
+overlay_extension_route_control_route_maps:
+  name: str()
+  entries: list(include('overlay_extension_route_control_route_maps_entries'))
+
+overlay_extension_route_control_route_maps_entries:
+  seq_number: int(min=1, max=65535)
+  operation: enum('permit', 'deny')
+  description: str(required=False)
+  match: list(include('overlay_extension_route_control_route_maps_entries_match'), required=False)
+  set: list(include('overlay_extension_route_control_route_maps_entries_set'), required=False)
+  continue: int(min=1, max=65535, required=False)
+
+overlay_extension_route_control_route_maps_entries_match:
+  as_number: list(include('overlay_extension_route_control_route_maps_entries_match_as_number_range'), required=False)
+  as_path_list: regex('^[A-Za-z0-9-_]{1,63}$', required=False)
+  community_list: include('overlay_extension_route_control_route_maps_entries_match_community_list', required=False)
+  evpn_route_types: list(any(enum(1, 2, 3, 4, 5, 6), enum('2-mac-ip', '2-mac-only')), required=False)
+  extended_community_list: include('overlay_extension_route_control_route_maps_entries_match_community_list', required=False)
+  interface: >
+    list(
+      any(
+        regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}$'),
+        regex(r'(?i)^(?:e|eth(?:ernet)?)\d(?:\/\d+){1,2}\.\d{1,4}$'),
+        regex(r'(?i)^(po|port-channel)([1-9]|[1-9][0-9]{1,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$'),
+        regex(r'(?i)^(?:po|port-channel:?)((?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-6]:?)\.(?:[1-9]|[1-9]\d{1,2}|[1-3]\d{3}|40[0-8]\d|409[0-3]:?))$'),
+        regex(r'(?i)^(lo|loopback)([0-9]|[1-9][0-9]{1,2}|10[0-1][0-9]|102[0-3])$'),
+        regex(r'(?i)^(v|vlan)([1-9]|[1-9][0-9]{1,2}|1[0-9][0-9]{1,2}|2[0-9][0-9]{1,2}|3[0-9][0-7]{1,2})$'),
+        regex(r'(?i)^(n|null)([0])$'),
+      ),
+      required=False
+    )
+  ipv4: include('overlay_extension_route_control_route_maps_entries_match_ipv4', required=False)
+  ipv6: include('overlay_extension_route_control_route_maps_entries_match_ipv6', required=False)
+  mac_list: regex('^[A-Za-z0-9-_]{1,63}$', required=False)
+  metric: include('overlay_extension_route_control_route_maps_entries_match_metric', required=False)
+  ospf_area: int(min=0, max=4294967295, required=False)
+  route_types: list(enum('external', 'inter-area', 'internal', 'intra-area', 'level-1', 'level-2', 'local', 'nssa-external', 'type-1', 'type-2'), required=False)
+  source_protocol: regex('^[A-Za-z0-9-_]{1,32}$', required=False)
+  tag: list(int(min=0, max=4294967295), required=False)
+
+overlay_extension_route_control_route_maps_entries_match_as_number_range:
+  from: int(min=1, max=4294967295)
+  to: int(min=1, max=4294967295, required=False)
+
+overlay_extension_route_control_route_maps_entries_match_community_list:
+  community: regex('^[A-Za-z0-9-_]{1,63}$')
+  exact_match: bool(required=False)
+
+overlay_extension_route_control_route_maps_entries_match_metric:
+  metric: int(min=0, max=4294967295, required=False)
+  deviation_operator: enum('+', '-', '+-', required=False)
+  deviation_value: int(min=0, max=4294967295, required=False)
+
+overlay_extension_route_control_route_maps_entries_match_ipv4:
+  address_prefix_list: list(regex('^[A-Za-z0-9-_]{1,63}$'), required=False)
+  next_hop_prefix_list: list(regex('^[A-Za-z0-9-_]{1,63}$'), required=False)
+  route_src_prefix_list: list(regex('^[A-Za-z0-9-_]{1,63}$'), required=False)
+
+overlay_extension_route_control_route_maps_entries_match_ipv6:
+  address_prefix_list: list(regex('^[A-Za-z0-9-_]{1,63}$'), required=False)
+  next_hop_prefix_list: list(regex('^[A-Za-z0-9-_]{1,63}$'), required=False)
+  route_src_prefix_list: list(regex('^[A-Za-z0-9-_]{1,63}$'), required=False)
+
+overlay_extension_route_control_route_maps_entries_match_route_types:
+  external: bool(required=False)
+  inter-area: bool(required=False)
+  internal: bool(required=False)
+  intra-area: bool(required=False)
+  level-1: bool(required=False)
+  level-2: bool(required=False)
+  local: bool(required=False)
+  nssa-external: bool(required=False)
+  type-1: bool(required=False)
+  type-2: bool(required=False)
+
+overlay_extension_route_control_route_maps_entries_set:
+  as_path: include('overlay_extension_route_control_route_maps_entries_set_as_path', required=False)
+  community_list: regex('^[A-Za-z0-9-_]{1,63}$', required=False)
+  community: >
+    list(
+      any(
+        regex('^([0-9]{1,5}:[0-9]{1,5})$'),
+        enum('additive', 'graceful-shutdown', 'internet', 'local-as', 'no-advertise', 'no-export', 'none', 'blackhole')
+      ),
+      required=False
+    )
+  dampening: include('overlay_extension_route_control_route_maps_entries_set_dampening', required=False)
+  distance: include('overlay_extension_route_control_route_maps_entries_set_distance', required=False)
+  evpn: include('overlay_extension_route_control_route_maps_entries_set_evpn_gateway_ip', required=False)
+  extended_community_list: regex('^[A-Za-z0-9-_]{1,63}$', required=False)
+  extended_community: include('overlay_extension_route_control_route_maps_entries_set_extended_community', required=False)
+  forwarding_address: bool(required=False)
+  interface: regex(r'(?i)^(n|null)([0])$', required=False)
+  ipv4: include('overlay_extension_route_control_route_maps_entries_set_ipv4', required=False)
+  ipv6: include('overlay_extension_route_control_route_maps_entries_set_ipv6', required=False)
+  level: enum('level-1', 'level-1-2', 'level-2', required=False)
+  local_preference: int(min=0, max=4294967295, required=False)
+  metric: include('overlay_extension_route_control_route_maps_entries_set_metric', required=False)
+  metric_type: enum('external', 'internal', 'type-1', 'type-2', required=False)
+  nssa_only: bool(required=False)
+  origin: enum('egp', 'igp', 'incomplete', required=False)
+  path_selection: enum('all', 'backup', 'best2', 'multipaths', required=False)
+  tag: int(min=0, max=4294967295, required=False)
+  weight: int(min=0, max=65535, required=False)
+
+overlay_extension_route_control_route_maps_entries_set_as_path:
+  as_number: >
+    any(
+      list(int(min=1, max=4294967295, required=False)),
+      list(regex('^((?!0)[0-9]{1,5}.[0-9]{1,5})$', required=False)),
+      required=False
+    )
+  prepend: >
+    any(
+      list(int(min=1, max=4294967295, required=False)),
+      list(regex('^((?!0)[0-9]{1,5}.[0-9]{1,5})$', required=False)),
+      required=False
+    )
+  prepend_last_as_count: int(min=1, max=10, required=False)
+  none: bool(required=False)
+  replace: include('overlay_extension_route_control_route_maps_entries_set_as_path_replace',required=False)
+  tag: bool(required=False)
+  local_as: bool(required=False)
+  remote_as: bool(required=False)
+
+overlay_extension_route_control_route_maps_entries_set_as_path_replace:
+  as_number: >
+    any(
+      regex('^((?!0)[0-9]{1,5}.[0-9]{1,5})$', required=False),
+      enum('none','remote-as', required=False),
+      required=False
+    )
+  private_as: >
+    any(
+      bool(required=False),
+      regex('^((?!0)[0-9]{1,5}.[0-9]{1,5})$', required=False),
+      enum('none','remote-as', required=False),
+      required=False
+    )
+
+overlay_extension_route_control_route_maps_entries_set_dampening:
+  half_life: int(min=1, max=45)
+  reuse_penalty: int(min=1, max=2000)
+  suppress_penalty: int(min=1, max=2000)
+  max_suppress_time: int(min=1, max=255)
+
+overlay_extension_route_control_route_maps_entries_set_distance:
+  igp_ebgp: int(min=1, max=255)
+  internal: int(min=1, max=255, required=False)
+  local: int(min=1, max=255, required=False)
+
+overlay_extension_route_control_route_maps_entries_set_evpn_gateway_ip:
+  gateway_ip: >
+    any(
+      ip(required=False),
+      enum('use-nexthop', required=False),
+      required=False
+    )
+
+overlay_extension_route_control_route_maps_entries_set_extended_community:
+  4byteas_generic: include('overlay_extension_route_control_route_maps_entries_set_extended_community_4byteas_generic', required=False)
+  color: include('overlay_extension_route_control_route_maps_entries_set_extended_community_color', required=False)
+  cost: list(include('overlay_extension_route_control_route_maps_entries_set_extended_community_cost'), required=False)
+  evpn_rmac: >
+    any(
+      regex('^[a-f0-9]{1}\.[a-f0-9]{1}\.[a-f0-9]{1}$', required=False),
+      regex('^[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}$', required=False),
+      regex('^[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}$', required=False),
+      regex('^[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}$', required=False),
+      required=False
+    )
+  rt: include('overlay_extension_route_control_route_maps_entries_set_extended_community_rt', required=False)
+
+overlay_extension_route_control_route_maps_entries_set_extended_community_4byteas_generic:
+  option: enum('additive', 'none', required=False)
+  transitivity: list(include('overlay_extension_route_control_route_maps_entries_set_extended_community_4byteas_generic_transitivity'), required=False)
+
+overlay_extension_route_control_route_maps_entries_set_extended_community_4byteas_generic_transitivity:
+  transitive: bool()
+  extended_community: regex('^([0-9]{1,5}:[0-9]{1,5})$')
+
+overlay_extension_route_control_route_maps_entries_set_extended_community_color:
+  color: int(min=0, max=4294967295)
+  co_flag: enum('00', '01', required=False)
+
+overlay_extension_route_control_route_maps_entries_set_extended_community_cost:
+  community_id: int(min=0, max=255)
+  type: enum('igp','pre-bestpath', required=False)
+  cost: int(min=0, max=4294967295)
+
+overlay_extension_route_control_route_maps_entries_set_extended_community_rt:
+  additive: bool(required=False)
+  rt_list: >
+    list(
+      any(
+        regex('^((?!0)[0-9]{1,10}:[0-9]{1,5})$', required=False),
+        regex('^((?!0)[0-9]{1,5}:[0-9]{1,10})$', required=False),
+        regex('^((25[0-5]|(2[0-4]|1\d|[1-9]|)\d)\.?\b){4}:\d{1,5}$', required=False),
+        required=False
+      ),
+      required=False
+    )
+
+overlay_extension_route_control_route_maps_entries_set_metric:
+  bandwidth: int(min=1, max=4294967295)
+  delay: int(min=1, max=4294967295, required=False)
+  reliability: int(min=0, max=255, required=False)
+  load: int(min=0, max=255, required=False)
+  mtu: int(min=1, max=16777215, required=False)
+
+overlay_extension_route_control_route_maps_entries_set_ipv4:
+  address_prefix_list: regex('^[A-Za-z0-9-_]{1,63}$', required=False)
+  next_hop: include('overlay_extension_route_control_route_maps_entries_set_ipv4_next_hop', required=False)
+  precedence: >
+    any(
+      int(min=0, max=7, required=False),
+      enum('critical', 'flash', 'flash-override', 'immediate', 'internet', 'network', 'priority', 'routine', required=False),
+      required=False
+    )
+
+overlay_extension_route_control_route_maps_entries_set_ipv6:
+  address_prefix_list: regex('^[A-Za-z0-9-_]{1,63}$', required=False)
+  next_hop: include('overlay_extension_route_control_route_maps_entries_set_ipv6_next_hop', required=False)
+  precedence: >
+    any(
+      int(min=0, max=7, required=False),
+      enum('critical', 'flash', 'flash-override', 'immediate', 'internet', 'network', 'priority', 'routine', required=False),
+      required=False
+    )
+
+overlay_extension_route_control_route_maps_entries_set_ipv4_next_hop:
+  address: ip(required=False)
+  drop_on_fail: bool(required=False)
+  force_order: bool(required=False)
+  load_share: bool(required=False)
+  peer_address: bool(required=False)
+  redist_unchanged: bool(required=False)
+  unchanged: bool(required=False)
+  verify_availability: bool(required=False)
+
+overlay_extension_route_control_route_maps_entries_set_ipv6_next_hop:
+  address: ip(required=False)
+  drop_on_fail: bool(required=False)
+  force_order: bool(required=False)
+  load_share: bool(required=False)
+  peer_address: bool(required=False)
+  redist_unchanged: bool(required=False)
+  unchanged: bool(required=False)
+  verify_availability: bool(required=False)
+
+overlay_extension_route_control_ipv4_prefix_lists:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  description: str(required=False)
+  entries: list(include("overlay_extension_route_control_ipv4_prefix_lists_entries"), required=False)
+
+overlay_extension_route_control_ipv4_prefix_lists_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny')
+  prefix: ip(version=4)
+  eq: int(min=1, max=32, required=False)
+  ge: int(min=1, max=32, required=False)
+  le: int(min=1, max=32, required=False)
+  mask: ip(version=4, required=False)
+
+overlay_extension_route_control_ipv6_prefix_lists:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  description: str(required=False)
+  entries: list(include("overlay_extension_route_control_ipv6_prefix_lists_entries"), required=False)
+
+overlay_extension_route_control_ipv6_prefix_lists_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny')
+  prefix: ip(version=6)
+  eq: int(min=1, max=128, required=False)
+  ge: int(min=1, max=128, required=False)
+  le: int(min=1, max=128, required=False)
+  mask: ip(version=6, required=False)
+
+overlay_extension_route_control_standard_community_lists:
+  name: regex('^[A-Za-z0-9-_:]{1,63}$')
+  entries: list(include("overlay_extension_route_control_standard_community_lists_entries"))
+
+overlay_extension_route_control_standard_community_lists_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny')
+  communities: >
+    list(
+      any(
+        regex('^([0-9]{1,5}:[0-9]{1,5})$'),
+        enum('blackhole', 'graceful-shutdown', 'internet', 'local-as', 'no-advertise', 'no-export')
+      ),
+      required=False
+    )
+
+overlay_extension_route_control_extended_community_lists:
+  name: regex('^[A-Za-z0-9-_:]{1,63}$')
+  entries: list(include("overlay_extension_route_control_extended_community_lists_entries"))
+
+overlay_extension_route_control_extended_community_lists_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny')
+  communities: include('overlay_extension_route_control_extended_community_lists_entries_communities', required=False)
+
+overlay_extension_route_control_extended_community_lists_entries_communities:
+  4byteas_generic: list(include('overlay_extension_route_control_extended_community_lists_entries_4byteas_generic'), required=False)
+  rmac: >
+    list(
+      any(
+      regex('^[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}$', required=False),
+      regex('^[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}$', required=False),
+      regex('^[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}$', required=False),
+      ),
+      required=False
+    )
+  rt: >
+    list(
+      any(
+        regex('^((?!0)[0-9]{1,10}:[0-9]{1,5})$', required=False),
+        regex('^((?!0)[0-9]{1,5}:[0-9]{1,10})$', required=False),
+        regex('^((25[0-5]|(2[0-4]|1\d|[1-9]|)\d)\.?\b){4}:\d{1,5}$', required=False),
+        required=False
+      ),
+      required=False
+    )
+  soo: >
+    list(
+      any(
+        regex('^((?!0)[0-9]{1,10}:[0-9]{1,5})$', required=False),
+        regex('^((?!0)[0-9]{1,5}:[0-9]{1,10})$', required=False),
+        regex('^((25[0-5]|(2[0-4]|1\d|[1-9]|)\d)\.?\b){4}:\d{1,5}$', required=False),
+        required=False
+      ),
+      required=False
+    )
+
+overlay_extension_route_control_extended_community_lists_entries_4byteas_generic:
+  transitive: bool()
+  extended_community_number_list: regex('^([0-9]{1,5}:[0-9]{1,5})$')
+
+overlay_extension_route_control_mac_list:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  entries: list(include("overlay_extension_route_control_mac_list_entries"))
+
+overlay_extension_route_control_mac_list_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny')
+  mac: >
+    any(
+      regex('^[a-f0-9]{1}\.[a-f0-9]{1}\.[a-f0-9]{1}$', required=False),
+      regex('^[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}$', required=False),
+      regex('^[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}$', required=False),
+      regex('^[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}$', required=False),
+    )
+  mac_mask: >
+    any(
+      regex('^[a-f0-9]{1}\.[a-f0-9]{1}\.[a-f0-9]{1}$', required=False),
+      regex('^[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}$', required=False),
+      regex('^[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}:[a-f0-9]{2}$', required=False),
+      regex('^[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}-[a-f0-9]{2}$', required=False),
+      required=False
+    )
+
+overlay_extension_route_control_ip_as_path_access_lists:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  entries: list(include("overlay_extension_route_control_ip_as_path_access_lists_entries"))
+
+overlay_extension_route_control_ip_as_path_access_lists_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny')
+  bgp_as_paths_regex: str()
+
+overlay_extension_route_control_ipv4_access_lists:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  entries: list(include("overlay_extension_route_control_ipv4_access_lists_entries"), required=False)
+  statistics_per_entry: bool(required=False)
+  fragments: enum('deny-all', 'permit-all', required=False)
+  ignore_routable: bool(required=False)
+
+overlay_extension_route_control_ipv4_access_lists_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny', required=False)
+  remark: str(required=False)
+  protocol: any(
+    int(min=0, max=255, required=False),
+    enum('ahp', 'eigrp', 'esp', 'gre', 'icmp', 'igmp', 'ip', 'nos', 'ospf','pcp', 'pim', 'tcp', 'udf', 'udp', required=False),
+    required=False
+    )
+  source: include("overlay_extension_route_control_ipv4_access_lists_entries_source_destination", required=False)
+  destination: include("overlay_extension_route_control_ipv4_access_lists_entries_source_destination", required=False)
+  filtering_options: list(include("overlay_extension_route_control_ipv4_access_lists_entries_filtering_options"), required=False)
+  log: bool(required=False)
+
+overlay_extension_route_control_ipv4_access_lists_entries_source_destination:
+  ip: ip(version=4, required=False)
+  wildcard: ip(required=False)
+  addrgroup: str(required=False)
+  any: bool(required=False)
+  host: ip(version=4, required=False)
+  port_number: include('overlay_extension_route_control_ip_access_lists_entries_port_number', required=False)
+
+overlay_extension_route_control_ipv4_access_lists_entries_filtering_options:
+  flags: list(include('overlay_extension_route_control_ip_access_lists_entries_filtering_options_flag'), required=False)
+  dscp: >
+    any(
+      int(min=0, max= 63, required=False),
+      enum('af11','af12','af13', 'af21','af22','af23','af31','af32','af33','af41','af42','af43','cs1','cs2','cs3','cs4','cs5','cs6','cs7','ef','default', required=False),
+      required=False
+    )
+  http_method: >
+    any(
+      int(min=1, max=7, required=False),
+      enum('connect', 'delete', 'get', 'head', 'post', 'put', 'trace', required=False),
+      required=False
+    )
+  tcp_option_length: int(min=0, max=40, required=False)
+  tcp_flags_mask: int(min=0, max=63, required=False)
+  ttl: int(min=0, max=255, required=False)
+  udf: include('overlay_extension_route_control_ip_access_lists_entries_filtering_udf', required=False)
+  packet_length: include('overlay_extension_route_control_ip_access_lists_entries_filtering_options_packet_length', required=False)
+  time_range: str(required=False)
+  precedence: >
+    any(
+      int(min=0, max=7, required=False),
+      enum('critical', 'flash', 'flash-override', 'immediate', 'internet', 'network', 'priority', 'routine', required=False),
+      required=False
+    )
+  set_erspan_dscp: int(min=1, max=63, required=False)
+  set_erspan_gre_proto: int(min=1, max=65535, required=False)
+  load_share: bool(required=False)
+  fragments: bool(required=False)
+
+overlay_extension_route_control_ipv4_access_lists_object_groups:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  entries: list(include('overlay_extension_route_control_ipv4_access_lists_object_groups_entries'), required=False)
+
+overlay_extension_route_control_ipv4_access_lists_object_groups_entries:
+  seq_number: int(min=1, max=4294967295)
+  host: ip(version=4,required=False)
+  ip: ip(version=4,required=False)
+
+overlay_extension_route_control_ipv6_access_lists:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  entries: list(include("overlay_extension_route_control_ipv6_access_lists_entries"), required=False)
+  statistics_per_entry: bool(required=False)
+  fragments: enum('deny-all', 'permit-all', required=False)
+  ignore_routable: bool(required=False)
+  extension_header: enum('permit-all', 'deny-all', required=False)
+
+overlay_extension_route_control_ipv6_access_lists_entries:
+  seq_number: int(min=1, max=4294967294)
+  operation: enum('permit', 'deny', required=False)
+  remark: str(required=False)
+  protocol: any(
+    int(min=0, max=255, required=False),
+    enum('ahp', 'eigrp', 'esp', 'icmp', 'ipv6', 'pcp', 'pim', 'sctp', 'tcp','udf', 'udp', required=False),
+    required=False
+    )
+  source: include("overlay_extension_route_control_ipv6_access_lists_entries_source_destination", required=False)
+  destination: include("overlay_extension_route_control_ipv6_access_lists_entries_source_destination", required=False)
+  filtering_options: list(include("overlay_extension_route_control_ipv6_access_lists_entries_filtering_options"), required=False)
+  log: bool(required=False)
+
+overlay_extension_route_control_ipv6_access_lists_entries_source_destination:
+  ip: ip(version=6, required=False)
+  wildcard: ip(required=False)
+  addrgroup: str(required=False)
+  any: bool(required=False)
+  host: ip(version=6, required=False)
+  port_number: include('overlay_extension_route_control_ip_access_lists_entries_port_number', required=False)
+
+overlay_extension_route_control_ipv6_access_lists_entries_filtering_options:
+  flags: list(include('overlay_extension_route_control_ip_access_lists_entries_filtering_options_flag'), required=False)
+  dscp: >
+    any(
+      int(min=0, max= 63, required=False),
+      enum('af11','af12','af13','af21','af22','af23','af31','af32','af33','af41','af42','af43','cs1','cs2','cs3','cs4','cs5','cs6','cs7','ef','default',required=False),
+      required=False
+    )
+  tcp_flags_mask: int(min=0, max=63, required=False)
+  ttl: int(min=0, max=255, required=False)
+  udf: include('overlay_extension_route_control_ip_access_lists_entries_filtering_udf',required=False)
+  packet_length: include('overlay_extension_route_control_ip_access_lists_entries_filtering_options_packet_length', required=False)
+  time_range: str(required=False)
+  precedence: >
+    any(
+      int(min=0, max=7, required=False),
+      enum('critical', 'flash', 'flash-override', 'immediate', 'internet','network', 'priority', 'routine', required=False),
+      required=False
+    )
+  load_share: bool(required=False)
+  fragments: bool(required=False)
+
+overlay_extension_route_control_ipv6_access_lists_object_groups:
+  name: regex('^[A-Za-z0-9-_]{1,63}$')
+  entries: list(include('overlay_extension_route_control_ipv6_access_lists_object_groups_entries'), required=False)
+
+overlay_extension_route_control_ipv6_access_lists_object_groups_entries:
+  seq_number: int(min=1, max=4294967295)
+  host: ip(version=6,required=False)
+  ip: ip(version=6,required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_port_number:
+  operator: enum('eq', 'gt', 'lt', 'neq', 'range', required=False)
+  port: int(min=0, max=65535, required=False)
+  from: int(min=0, max=65535, required=False)
+  to: int(min=0, max=65535, required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_filtering_options_packet_length:
+  operation: enum('eq', 'gt', 'lt', 'neq', 'range', required=False)
+  size: int(min=20, max=9210, required=False)
+  from: int(min=20, max=9210, required=False)
+  to: int(min=20, max=9210, required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_filtering_udf:
+  name: str(required=False)
+  value: int(min=0, max=65535, required=False)
+  mask: int(min=0, max=65535, required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_filtering_options_flag:
+  establish: bool(required=False)
+  ack: bool(required=False)
+  fin: bool(required=False)
+  psh: bool(required=False)
+  rst: bool(required=False)
+  syn: bool(required=False)
+  urg: bool(required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_time_range:
+  name: str()
+  entries: list(include('overlay_extension_route_control_ip_access_lists_entries_time_range_entries'), required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_time_range_entries:
+  seq_number: int(min=1, max=4294967295)
+  periodic: include('overlay_extension_route_control_ip_access_lists_entries_time_range_entries_periodic', required=False)
+  absolute: include('overlay_extension_route_control_ip_access_lists_entries_time_range_entries_absolute', required=False)
+  remark: str(required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_time_range_entries_periodic:
+  day: list(enum('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'daily', 'weekdays', 'weekend'))
+  start_hours: int(min=0, max=24)
+  start_minutes: int(min=0, max=59, required=False)
+  start_seconds: int(min=0, max=59, required=False)
+  end_hours: int(min=0, max=24)
+  end_minutes: int(min=0, max=59, required=False)
+  end_seconds: int(min=0, max=59, required=False)
+
+overlay_extension_route_control_ip_access_lists_entries_time_range_entries_absolute:
+  start_day: int(min=1, max=31, required=False)
+  start_month: enum('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December', required=False)
+  start_year: int(min=2000, max=2037, required=False)
+  end_day: int(min=1, max=31, required=False)
+  end_month: enum('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December', required=False)
+  end_year: int(min=2000, max=2037, required=False)
+  start_hours: int(min=0, max=24, required=False)
+  start_minutes: int(min=0, max=59, required=False)
+  start_seconds: int(min=0, max=59, required=False)
+  end_hours: int(min=0, max=24, required=False)
+  end_minutes: int(min=0, max=59, required=False)
+  end_seconds: int(min=0, max=59, required=False)
+
+policy:
+  policies: list(include('policies'), required=False)
+  groups: list(include('policy_groups'), required=False)
+  switches: list(include('policy_switches'), required=False)
+
+policies:
+  name: str()
+  template_name: str(required=False)
+  filename: str(required=False)
+  template_vars: map(key=str(), required=False)
+
+policy_groups:
+  name: str()
+  priority: int(min=1, max=1000, required=False)
+  policies: list(include('policy_groups_policies'), required=False)
+
+policy_groups_policies:
+  name: str()
+  priority: int(min=1, max=1000, required=False)
+
+policy_switches:
+  name: str()
+  groups: list(str())
